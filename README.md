@@ -197,3 +197,97 @@ broke 3 (checked by eye).
    reduces this but does not remove it.
 7. **Speed:** about 0.55 s per photo in pure NumPy. Fine for one photo at a
    time, slow for video.
+
+---
+
+# Member 2 — PCA / Eigenfaces Recognition
+
+Face recognition with **eigenfaces** (Turk & Pentland 1991), written from
+scratch in NumPy (`np.linalg.eigh` only; no sklearn / OpenCV).
+
+## Files
+
+| File / folder | What it is |
+|---|---|
+| `pca_recognizer.py` | `EigenfaceRecognizer` (`fit`, `transform`, `reconstruct`, `distances`, `predict`, `score`, `save`/`load`) + `train_test_split_per_class` |
+| `run_pca.py` | Runs the experiments, saves results and figures |
+| `output/pca/split.npz` | `train_idx`, `test_idx` (indices into `faces_dataset.npz`) |
+| `output/pca/eigenface_model.npz` | The fitted recognizer (`EigenfaceRecognizer.load(...)`) |
+| `output/pca/recognition_results.npz` | **Input for Member 3:** `distances` (248 × 500, test → every train face), `class_distances` (248 × 50, test → closest face of each person), `test_labels`, `train_labels`, `classes`, `pred`, `nn_dist`, `k`, accuracy-vs-k arrays |
+| `output/pca/summary.txt` | All numbers below |
+| `output/pca/figures/` | mean face + eigenfaces, eigenvalue spectrum / explained variance, reconstruction vs k, accuracy vs k, 2-D projection, example right / wrong matches |
+
+## How to run
+
+```
+python -m venv .venv
+.venv\Scripts\activate            # Windows  (Linux/macOS: source .venv/bin/activate)
+pip install -r requirements.txt   # numpy, opencv-python, matplotlib
+python run_detection.py           # Member 1, ~5 min (only if faces_dataset.npz is missing)
+python run_pca.py                 # Member 2, ~10 s
+```
+
+```python
+from pca_recognizer import EigenfaceRecognizer
+rec = EigenfaceRecognizer.load("output/pca/eigenface_model.npz")
+pred, dist = rec.predict(r["face"])                  # r = D.process_image(...)
+pred, dist = rec.predict(r["face"], threshold=45.0)  # label -1 = unknown person
+```
+
+## Method
+
+1. Flatten each 100×100 crop → **X** (N × 10000), mean face **μ**, centred **A = X − μ**.
+2. Instead of the 10000 × 10000 covariance **AᵀA**, solve the small
+   **L = AAᵀ** (N × N) with `np.linalg.eigh`: if **Lv = λv** then
+   **AᵀA(Aᵀv) = λ(Aᵀv)**.
+3. Sort eigenvalues descending, drop the ~0 one (A is centred → rank N − 1):
+   **500 training faces → 500 eigenvalues → 499 eigenfaces**.
+4. **U = AᵀV**, each column normalised to length 1 (checked: UᵀU = I,
+   eigenvalues equal the squared singular values of A to 1e-15).
+5. Keep the top **k** eigenfaces; project **w = (x − μ)U_k**.
+6. Recognise by the **nearest training face (Euclidean distance)** in
+   eigenface space.
+
+## Protocol
+
+- **Duplicate photos removed:** `s19/14` is pixel-identical to `s19/08` and
+  `s19/15` to `s19/11`. Keeping them could put a photo in test and its exact
+  copy in train (a free correct match), so the copies are dropped → 748 faces.
+- **Split per person (seed 0):** 10 photos train, rest test → **500 / 248**.
+- **k is chosen without the test set:** the training photos are split again
+  7 / 3 per person (5 random splits) and the k with the best mean validation
+  accuracy is used. The test set is used once, at that k.
+
+## Results
+
+| | |
+|---|---|
+| Eigenvalues | 500 × 500 L → 499 non-zero |
+| k for 90 / 95 / 99 % variance | 153 / 242 / 403 |
+| **Chosen k (validation)** | **39** (70 % of the variance) |
+| **Test accuracy (rank-1)** | **56.0 %** (139 / 248) |
+| Same k, 10 different random splits | 56.5 % ± 1.7 % (53.2 – 59.7) |
+| Test accuracy at k = 242 (95 % variance) | 54.8 % |
+| Best test accuracy of any k (for reference, not used) | 58.1 % (k = 108) |
+| Dropping first 1 / 2 / 3 eigenfaces | 52.0 / 50.0 / 51.6 % (worse) |
+| Mean NN distance: correct / wrong matches | 40.3 / 48.3 |
+
+- Accuracy rises fast up to k ≈ 30–40 and then stays flat: more eigenfaces
+  only add noise, so 95 % variance (k = 242) is no better than k = 39.
+- Dropping the first eigenfaces (a known trick for lighting) does **not**
+  help here, because Member 1's crops are already normalised to mean 0 /
+  std 1, which removes most of the global lighting change.
+- Wrong matches have larger distances than correct ones, so a distance
+  threshold can reject some of them (Member 3's ROC).
+
+## Limitations
+
+- ~56 % is typical for plain eigenfaces on Georgia Tech: the 15 photos of a
+  person differ a lot in **pose, expression and lighting**, and PCA finds the
+  directions of largest variance, which are mostly lighting / pose, not
+  identity (see `projection_2d.png`: people are mixed in the first 2 dimensions).
+- Recognition depends on alignment: of the 9 bad crops from detection, the
+  3 that fall in the test set (s14/04, s24/03, s24/12) are all misrecognised;
+  the other 6 are in the training set, where they add noise.
+- Nearest neighbour with 10 photos per person; people never seen in training
+  can only be rejected with a distance threshold.

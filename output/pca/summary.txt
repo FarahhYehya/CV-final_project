@@ -1,0 +1,15 @@
+PCA / Eigenfaces recognition - summary
+======================================
+duplicates removed      : s19/14 (= s19/08), s19/15 (= s19/11)
+faces used              : 748 (50 people)
+train / test            : 500 / 248  (10 per person train, seed 0)
+L = A A^T               : 500 x 500  ->  499 non-zero eigenvalues
+k for 90/95/99% var     : 153 / 242 / 403
+chosen k (validation)   : 39  (70.0% of variance, val. acc 54.1%)
+TEST ACCURACY (rank-1)  : 56.0%  (139 / 248)
+test acc at k(95% var)  : 54.8%  (k = 242)
+best test acc any k     : 58.1%  at k = 108  (not used to choose k)
+10 random splits, k=39  : 56.5% +- 1.7%  (min 53.2, max 59.7)
+drop first s eigenfaces : s=0: 56.0%, s=1: 52.0%, s=2: 50.0%, s=3: 51.6%
+nn distance, correct    : mean 40.3
+nn distance, wrong      : mean 48.3
