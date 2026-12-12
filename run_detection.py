@@ -5,10 +5,10 @@ run_detection.py  -  Member 1 driver script.
 
 1. Learns, from the images themselves and without any labels (only if the
    files in templates/ do not exist yet; delete them to re-learn):
-     templates/face_model.npz  edge-direction (HOG) template = main cue,
+     templates/face_model.npz  3 edge-direction (HOG) templates = main cue,
                                + mean-face brightness template (NCC)
      templates/skin_model.npz  Bayes skin colour model (for comparison only)
-2. Detects + crops every face in gt_db -> 100x100 normalised grayscale.
+2. Detects + crops every face in "Georgia dataset" -> 100x100 normalised grayscale.
 3. Saves
      output/faces/sXX/NN.png       cropped faces (for viewing)
      output/faces_dataset.npz      faces (N,100,100) float32, labels (N,),
@@ -28,7 +28,7 @@ import matplotlib.pyplot as plt
 import detector as D
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(ROOT, "gt_db", "gt_db")
+DATA = os.path.join(ROOT, "Georgia dataset")
 OUT = os.path.join(ROOT, "output")
 FIG = os.path.join(OUT, "figures")
 
@@ -110,7 +110,10 @@ def fig_model(model, out_path):
     panels = [(D.synthetic_template(), "synthetic start"),
               (model.template, "learned mean face\n(brightness)")]
     if model.hog is not None:
-        panels.append((hog_picture(model.hog), "learned edge template\n(HOG, main cue)"))
+        Ts = model.hog[None] if model.hog.ndim == 3 else model.hog
+        for i, T in enumerate(Ts):
+            panels.append((hog_picture(T), "edge template %d of %d\n(HOG, main cue)"
+                           % (i + 1, len(Ts))))
     fig, ax = plt.subplots(1, len(panels), figsize=(3.2 * len(panels), 3.6))
     for a, (im, t) in zip(ax, panels):
         a.imshow(im, cmap="gray"); a.set_title(t, fontsize=10); a.axis("off")
