@@ -238,6 +238,8 @@ scratch in NumPy (`np.linalg.eigh` only; no sklearn / OpenCV).
 | `output/pca/eigenface_model.npz` | The fitted recognizer (`EigenfaceRecognizer.load(...)`) |
 | `output/pca/recognition_results.npz` | **Input for Member 3:** `distances` (248 × 500, test → every train face), `class_distances` (248 × 50, test → closest face of each person), `test_labels`, `train_labels`, `classes`, `pred`, `nn_dist`, `k`, accuracy-vs-k arrays |
 | `output/pca/summary.txt` | All numbers below |
+| `align.py` / `run_align.py` | Optional fine alignment of the detector boxes before PCA, and the experiment measuring it (see the last section) |
+| `output/align/` | Alignment results: `summary.txt`, `results.npz`, `aligner_seed0.npz`, figures |
 | `output/pca/figures/` | mean face + eigenfaces, eigenvalue spectrum / explained variance, reconstruction vs k, accuracy vs k, 2-D projection, example right / wrong matches |
 
 ## How to run
@@ -316,7 +318,55 @@ pred, dist = rec.predict(r["face"], threshold=45.0)  # distance > 45 -> label -1
   directions of largest variance, which are mostly lighting / pose, not
   identity (see `projection_2d.png`: people are mixed in the first 2 dimensions).
 - Recognition depends on alignment: all 750 detection crops contain the
-  face, but the box position and size still vary a little with head tilt
-  and pose, and PCA compares the crops pixel by pixel.
+  face, but the box position and size still vary with head tilt and pose,
+  and PCA compares the crops pixel by pixel. Fine alignment (below) raises
+  accuracy from 57.8 % to 71.3 %.
 - Nearest neighbour with 10 photos per person; people never seen in training
   can only be rejected with a distance threshold.
+
+## Experiment: fine alignment before PCA (`align.py`)
+
+**Question:** is the low accuracy partly caused by detection? All 750 boxes
+contain the face, but how each face is framed varies (position, size), and
+eigenfaces compare crops pixel by pixel.
+
+**Sensitivity check** (test boxes moved at random, training boxes unchanged):
+
+| Test boxes changed by | Accuracy |
+|---|---|
+| nothing | 57.8 % |
+| shift ±3 % / ±6 % / ±10 % of box width | 58.0 / 53.5 / **42.6 %** |
+| scale ±10 % | 55.2 % |
+
+A 10 % shift costs 15 points, so framing matters a lot.
+
+**Method** (`align.py`, `FaceAligner`; no labels, no trained classifier):
+1. Template = mean of the standardised **training** crops.
+2. For each detector box, try centre shifts up to ±8 % of the box size and
+   sizes 0.9–1.1× (coarse grid, then a finer grid around the best) and keep
+   the crop with the highest **normalised cross-correlation** with the template.
+3. Re-compute the template from the aligned training crops; repeat (2 rounds).
+   The search always stays around the original detector box.
+4. Test photos are aligned once to the final template. Crops are made with
+   `detector.crop_face`, exactly like the detector's own output.
+
+```
+python run_align.py            # ~8 min -> output/align/
+```
+
+**Results** (same protocol as above: template from training photos only,
+k chosen on validation, 10 random splits, same splits for both rows):
+
+| Crops | Accuracy |
+|---|---|
+| Detector boxes (baseline) | 57.8 % ± 2.4 |
+| **Aligned boxes** | **71.3 % ± 2.9** |
+| Seed-0 split | 58.1 % → 71.4 % (53 test faces fixed, 20 broken, of 248) |
+
+- Better on **10 / 10** splits, by +8.1 to +20.2 points (mean +13.5).
+- Boxes moved by a median of 9 % of their width (90th percentile 18 %).
+- Figures: `output/align/figures/alignment_examples.png` (detector crop vs
+  aligned crop), `mean_face_before_after.png`.
+- **Not yet used by `run_pca.py`, the evaluation or the web app** — they
+  still use the detector crops. Switching changes every downstream number,
+  so it is a group decision.

@@ -1,0 +1,8 @@
+Fine alignment before PCA - summary
+===================================
+template learned from training photos only; k chosen on validation
+seed-0 split      : detector 58.1% (k=50)  ->  aligned 71.4% (k=32)
+                    53 test faces fixed, 20 broken (of 248)
+10 random splits  : detector 57.8% +- 2.4   aligned 71.3% +- 2.9
+gain per split    : mean +13.5 points (min +8.1, max +20.2), better on 10 / 10 splits
+box change        : median 9.0% of box width, 90th percentile 17.9%
