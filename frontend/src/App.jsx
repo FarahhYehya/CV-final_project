@@ -1,10 +1,9 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ToastProvider } from './components/Toast'
 import { TopBar } from './components/TopBar'
 import Dataset from './pages/Dataset'
 import Detection from './pages/Detection'
 import Eigenfaces from './pages/Eigenfaces'
-import Overview from './pages/Overview'
 import Performance from './pages/Performance'
 import Recognition from './pages/Recognition'
 
@@ -17,7 +16,7 @@ export default function App() {
           <TopBar />
           <main className="content">
             <Routes>
-              <Route path="/" element={<Overview />} />
+              <Route path="/" element={<Navigate to="/dataset" replace />} />
               <Route path="/dataset" element={<Dataset />} />
               <Route path="/detect" element={<Detection />} />
               <Route path="/recognize" element={<Recognition />} />

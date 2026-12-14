@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-14T00:33:26",
+ "generated_at": "2026-12-14T15:12:07",
  "k": 50,
  "n_train": 500,
  "n_test": 248,
@@ -14024,5 +14024,5 @@
   "det_curve": "output/eval/figures/det_curve.png"
  },
  "notes": "Recognition thresholds are Euclidean distances in eigenface space (accept / positive when distance <= threshold). Detection thresholds are detector scores (face when score >= threshold). Curves are downsampled to <= 400 points.",
- "runtime_seconds": 8.6
+ "runtime_seconds": 6.7
 }

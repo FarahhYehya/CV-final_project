@@ -2,7 +2,6 @@ import { ApiError, api } from '../api'
 import { Alert, Card, Spinner } from '../components/ui'
 import { useAsync } from '../hooks/useAsync'
 import { EvalRunner } from './performance/EvalRunner'
-import { FigureGallery } from './performance/FigureGallery'
 import { Report } from './performance/Report'
 
 /**
@@ -44,10 +43,9 @@ function MetricsSection({ metrics }) {
   return <Report key={data.generated_at} m={data} reload={reload} />
 }
 
-/** Evaluation report (metrics.json) and the static figure PNGs. */
+/** Evaluation report (metrics.json). */
 export default function Performance() {
   const metrics = useAsync(api.performance)
-  const figures = useAsync(api.figures)
 
   return (
     <div className="page">
@@ -58,12 +56,6 @@ export default function Performance() {
         </p>
       </div>
       <MetricsSection metrics={metrics} />
-
-      <Card title="Static figures" subtitle="PNG files written by run_detection.py, run_pca.py and run_evaluation.py">
-        {figures.loading && <Spinner />}
-        {figures.error && <Alert kind="error">{figures.error.message}</Alert>}
-        {figures.data && <FigureGallery figures={figures.data.figures} />}
-      </Card>
     </div>
   )
 }

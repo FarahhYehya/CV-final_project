@@ -23,15 +23,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent   # this backend folder holds cod
 OUTPUT_DIR = PROJECT_ROOT / "output"
 
 
-def _figure_dirs() -> list[tuple[str, Path]]:
-    """(group, folder) pairs that hold the figure PNGs."""
-    return [
-        ("detection", OUTPUT_DIR / "figures"),
-        ("pca", OUTPUT_DIR / "pca" / "figures"),
-        ("evaluation", OUTPUT_DIR / "eval" / "figures"),
-    ]
-
-
 @dataclass
 class Settings:
     """Runtime configuration; one instance lives on ``app.state.settings``."""
@@ -42,11 +33,9 @@ class Settings:
     faces_npz: Path = OUTPUT_DIR / "faces_dataset.npz"
     model_npz: Path = OUTPUT_DIR / "pca" / "eigenface_model.npz"
     split_npz: Path = OUTPUT_DIR / "pca" / "split.npz"
-    summary_txt: Path = OUTPUT_DIR / "pca" / "summary.txt"
     metrics_path: Path = OUTPUT_DIR / "eval" / "metrics.json"
     eval_script: Path = PROJECT_ROOT / "run_evaluation.py"
     eval_timeout_s: int = EVALUATION_TIMEOUT_S
-    figure_dirs: list[tuple[str, Path]] = field(default_factory=_figure_dirs)
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_MB * MEGABYTE
     cors_origins: list[str] = field(default_factory=list)
 

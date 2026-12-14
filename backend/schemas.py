@@ -215,7 +215,6 @@ class ModelInfo(BaseModel):
     cumulative_variance: list[float]
     mean_face: str
     eigenfaces: list[Eigenface]
-    summary: str
 
 
 class ReconstructionStep(BaseModel):
@@ -261,23 +260,3 @@ class Metrics(BaseModel):
     identification: dict[str, Any] | None = None
     verification: dict[str, Any] | None = None
     meta: MetricsMeta = Field(alias="_meta")
-
-
-# -------------------------------------------------------------------- figures
-class Figure(BaseModel):
-    """One figure PNG and its static URL."""
-
-    group: str
-    name: str
-    file: str
-    path: str
-    url: str
-    size_bytes: int
-    modified: float
-
-
-class FigureList(BaseModel):
-    """All figure PNGs."""
-
-    count: int
-    figures: list[Figure]

@@ -1,6 +1,6 @@
 Performance evaluation & ROC - summary
 ======================================
-generated                : 2026-12-14T00:33:26  (runtime 9 s)
+generated                : 2026-12-14T15:12:07  (runtime 7 s)
 model                    : eigenfaces, k = 50, 500 train / 248 test faces, 50 persons
 
 1. Closed-set identification

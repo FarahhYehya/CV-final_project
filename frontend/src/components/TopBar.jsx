@@ -4,7 +4,6 @@ import { useTheme } from '../hooks/useTheme'
 import { HealthIndicator } from './HealthIndicator'
 
 const NAV = [
-  { to: '/', label: 'Overview', end: true },
   { to: '/dataset', label: 'Dataset' },
   { to: '/detect', label: 'Detection' },
   { to: '/recognize', label: 'Recognition' },

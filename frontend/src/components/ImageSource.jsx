@@ -8,8 +8,6 @@ import { useToast } from './toastContext'
 
 const MAX_BYTES = 10 * 1024 * 1024
 const IMAGE_EXT = /\.(jpe?g|png|bmp|webp|tiff?)$/i
-/** @type {PhotoRef} */
-const DEFAULT_PHOTO = { subject: 's01', index: 1 }
 
 /**
  * Returns an error message, or null when the file is an acceptable image.
@@ -94,7 +92,8 @@ function Dropzone({ onFile, disabled }) {
 export function ImageSource({ value, onChange, disabled }) {
   const toast = useToast()
   // the dropdowns follow the selected dataset photo; after an upload they keep the last pick
-  const [lastPick, setLastPick] = useState(() => parsePhotoName(value?.datasetPath) ?? DEFAULT_PHOTO)
+  // (empty until the user picks one)
+  const [lastPick, setLastPick] = useState(() => parsePhotoName(value?.datasetPath))
   const shownPick = parsePhotoName(value?.datasetPath) ?? lastPick
 
   const takeFile = (file) => {

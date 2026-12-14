@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
-// Dev server proxies /api and /static to the FastAPI backend (default http://127.0.0.1:8000).
+// Dev server proxies /api to the FastAPI backend (default http://127.0.0.1:8000).
 // Override the proxy target with VITE_PROXY_TARGET, or bypass the proxy entirely with
 // VITE_API_URL (absolute backend URL used by the browser, see src/api.js).
 // host 127.0.0.1: Vite's default "localhost" may bind to IPv6 ::1 only on Windows, which breaks
@@ -16,7 +16,6 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         '/api': { target, changeOrigin: true },
-        '/static': { target, changeOrigin: true },
       },
     },
     preview: { host: '127.0.0.1' },

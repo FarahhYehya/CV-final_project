@@ -1,6 +1,5 @@
 // Pure transforms from API data to the point arrays the recharts components plot.
 
-/** @typedef {import('../types').Figure} Figure */
 /** @typedef {import('../types').Hist} Hist */
 /** @typedef {import('../types').Metrics} Metrics */
 /** @typedef {import('../types').ModelInfo} ModelInfo */
@@ -167,19 +166,4 @@ export function rowShare(row, col) {
 export function cellAlpha(value, max) {
   if (value <= 0 || max <= 0) return 0
   return 0.15 + 0.85 * (value / max)
-}
-
-/**
- * Groups figures by their `group` field, keeping the original order.
- * @param {Figure[]} figures
- * @returns {[string, Figure[]][]}
- */
-export function groupFigures(figures) {
-  const groups = new Map()
-  for (const f of figures) {
-    const list = groups.get(f.group) ?? []
-    list.push(f)
-    groups.set(f.group, list)
-  }
-  return [...groups.entries()]
 }

@@ -12,12 +12,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from config import Settings, load_settings
 from core.errors import register_error_handlers
-from routers import dataset, detection, figures, health, model, performance
+from routers import dataset, detection, health, model, performance
 from services.container import load_model_services
 from services.evaluation_job import EvaluationJob
 from services.performance_service import PerformanceService
@@ -28,7 +27,7 @@ API_TITLE = "CV Final Project - Face Detection & Eigenfaces API"
 API_VERSION = "1.0.0"
 LOG_FORMAT = "%(levelname)s:     %(name)s - %(message)s"
 APP_LOGGERS = ("main", "core", "routers", "services")
-ROUTERS = (health.router, dataset.router, detection.router, model.router, performance.router, figures.router)
+ROUTERS = (health.router, dataset.router, detection.router, model.router, performance.router)
 
 
 def configure_logging() -> None:
@@ -62,12 +61,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-def add_middleware_and_static(app: FastAPI, settings: Settings) -> None:
-    """CORS for the Vite dev server and the read-only /static/output mount."""
+def add_middleware(app: FastAPI, settings: Settings) -> None:
+    """CORS for the Vite dev server."""
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                        allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
-    if settings.output_dir.is_dir():
-        app.mount("/static/output", StaticFiles(directory=settings.output_dir), name="output")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -79,7 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.performance = PerformanceService(settings, EvaluationJob())
     app.state.models, app.state.load_error = None, "starting"
     register_error_handlers(app)
-    add_middleware_and_static(app, settings)
+    add_middleware(app, settings)
     for router in ROUTERS:
         app.include_router(router)
     return app

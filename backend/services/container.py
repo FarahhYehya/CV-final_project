@@ -55,5 +55,5 @@ def load_model_services(settings: Settings) -> ModelServices:
     return ModelServices(
         store=store, eigen=eigen, dataset=dataset, detection=detection,
         recognition=RecognitionService(detection, eigen, store, dataset),
-        model=ModelService(eigen, store, dataset, settings.summary_txt),
+        model=ModelService(eigen, store, dataset),
         load_seconds=time.perf_counter() - started)

@@ -5,8 +5,6 @@ import { ms, num } from '../lib/format'
 
 /** @typedef {import('../types').DetectResult} DetectResult */
 
-const DEFAULT_PHOTO = { subject: 's01', index: 1 }
-
 /**
  * Face box as "x, y, w, h", or "-" when no face was found.
  * @param {DetectResult} r
@@ -67,7 +65,7 @@ function resultBadge(res, busy) {
 
 /** Face detection on an uploaded or dataset photo, optionally converted to grayscale. */
 export default function Detection() {
-  const { selection, setSelection, grayscale, setGrayscale } = useImageInput(DEFAULT_PHOTO)
+  const { selection, setSelection, grayscale, setGrayscale } = useImageInput()
   const { data: res, loading } = useDetection(selection, grayscale)
 
   return (
@@ -87,6 +85,7 @@ export default function Detection() {
           </Switch>
         </Card>
         <Card title="Result" actions={resultBadge(res, loading)}>
+          {!selection && <p className="muted">Choose a dataset photo or upload an image to run the detector.</p>}
           {!res && loading && <Spinner label="Running detector..." />}
           {res && <DetectionResult res={res} stale={loading} />}
         </Card>

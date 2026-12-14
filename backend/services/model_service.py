@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 
 from core.cache import LockedCache
@@ -21,13 +19,6 @@ RATIO_DECIMALS = 6
 DEFAULT_RECONSTRUCTION_KS = [1, 5, 10, 25, 50, 100, 200, 300, 499]
 
 
-def read_text(path: Path) -> str:
-    """File content, or '' when the file does not exist."""
-    if not path.is_file():
-        return ""
-    return path.read_text(encoding="utf-8", errors="replace")
-
-
 def rounded(values: np.ndarray) -> list[float]:
     """Array -> list of floats rounded to RATIO_DECIMALS."""
     return [round(float(v), RATIO_DECIMALS) for v in values]
@@ -41,12 +32,11 @@ def k_for_variance(cumulative: np.ndarray) -> dict[str, int]:
 class ModelService:
     """Read-only questions about the eigenface model."""
 
-    def __init__(self, eigen: Eigenspace, store: FaceStore, dataset: DatasetService, summary_path: Path) -> None:
-        """Wire collaborators; the model summary is built lazily and cached."""
+    def __init__(self, eigen: Eigenspace, store: FaceStore, dataset: DatasetService) -> None:
+        """Wire collaborators; the model info is built lazily and cached."""
         self._eigen = eigen
         self._store = store
         self._dataset = dataset
-        self._summary_path = summary_path
         self._cache: LockedCache[ModelInfo] = LockedCache()
 
     def info(self) -> ModelInfo:
@@ -71,7 +61,7 @@ class ModelService:
             variance_at_k=round(float(cumulative[self._eigen.model_k - 1]), RATIO_DECIMALS),
             k_for_variance=k_for_variance(cumulative), explained_variance=rounded(ratio),
             cumulative_variance=rounded(cumulative), mean_face=face_data_url(self._eigen.mean_face),
-            eigenfaces=self._eigenfaces(ratio), summary=read_text(self._summary_path))
+            eigenfaces=self._eigenfaces(ratio))
 
     def _stored_index(self, subject: str, index: int) -> int:
         """Stored crop row; 404 if the photo or its crop is missing."""

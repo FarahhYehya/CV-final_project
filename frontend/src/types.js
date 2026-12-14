@@ -154,7 +154,6 @@
  * @property {number[]} cumulative_variance
  * @property {string} mean_face
  * @property {{ index: number, variance_ratio: number, image: string }[]} eigenfaces
- * @property {string} summary
  */
 
 /**
@@ -223,23 +222,6 @@
  *   n_negative: number,
  *   description?: string,
  * } | null} [detection]
- */
-
-/**
- * @typedef {object} Figure
- * @property {string} group
- * @property {string} name
- * @property {string} file
- * @property {string} path
- * @property {string} url
- * @property {number} size_bytes
- */
-
-/**
- * GET /api/figures
- * @typedef {object} FigureList
- * @property {number} count
- * @property {Figure[]} figures
  */
 
 /**

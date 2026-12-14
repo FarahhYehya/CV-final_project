@@ -1,14 +1,14 @@
 // Client for the FastAPI backend (backend/main.py). The response shapes are documented as
 // JSDoc typedefs in ./types.js.
 // VITE_API_URL = absolute backend origin (e.g. http://127.0.0.1:8000). Empty -> same origin
-// (the Vite dev server proxies /api and /static to the backend).
+// (the Vite dev server proxies /api to the backend).
 
 /** @typedef {import('./types').ImageInput} ImageInput */
 
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
 /**
- * Turns a backend path ("/api/...", "/static/...") into a URL; data: and absolute URLs pass through.
+ * Turns a backend path ("/api/...") into a URL; data: and absolute URLs pass through.
  * @param {string} path
  * @returns {string}
  */
@@ -154,7 +154,4 @@ export const api = {
 
   /** @returns {Promise<import('./types').EvalStatus>} */
   evalStatus: (signal) => request('/api/performance/status', { signal }),
-
-  /** @returns {Promise<import('./types').FigureList>} */
-  figures: (signal) => request('/api/figures', { signal }),
 }

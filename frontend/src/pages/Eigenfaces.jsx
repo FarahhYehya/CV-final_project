@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { Alert, Card, Spinner } from '../components/ui'
+import { Alert, Spinner } from '../components/ui'
 import { useAsync } from '../hooks/useAsync'
 import { useInitialPhoto } from '../hooks/useInitialPhoto'
 import { ModelOverview } from './eigenfaces/ModelOverview'
@@ -33,12 +33,6 @@ export default function Eigenfaces() {
       {model && <VarianceChart info={model} sliderK={k} />}
 
       <ReconstructionCard initialPhoto={initialPhoto} k={k} maxK={model?.n_components ?? FALLBACK_MAX_K} onKChange={setK} />
-
-      {model?.summary && (
-        <Card title="summary.txt" subtitle="output/pca/summary.txt written by run_pca.py">
-          <pre className="pre">{model.summary}</pre>
-        </Card>
-      )}
     </div>
   )
 }

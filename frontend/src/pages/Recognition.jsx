@@ -6,11 +6,9 @@ import { distanceScale } from '../lib/recognition'
 import { RecognitionResult } from './recognition/RecognitionResult'
 import { ThresholdCard } from './recognition/ThresholdCard'
 
-const DEFAULT_PHOTO = { subject: 's16', index: 3 }
-
 /** Eigenface recognition with a client-side unknown-person threshold. */
 export default function Recognition() {
-  const { selection, setSelection, grayscale, setGrayscale } = useImageInput(DEFAULT_PHOTO)
+  const { selection, setSelection, grayscale, setGrayscale } = useImageInput()
   const { data: res, loading } = useRecognition(selection, grayscale)
   const threshold = useRecognitionThreshold()
   const scale = distanceScale(threshold.defaults.max, (res?.top_matches ?? []).map((m) => m.distance))
@@ -36,6 +34,7 @@ export default function Recognition() {
         </div>
 
         <Card title="Result" actions={loading ? <Spinner label="Recognizing..." /> : null}>
+          {!selection && <p className="muted">Choose a dataset photo or upload an image to run the recognizer.</p>}
           {!res && loading && <Spinner label="Running detector + recognizer..." />}
           {res && !res.found && (
             <Alert kind="warn">No face detected in this image - nothing to recognize. Try another photo or turn grayscale off.</Alert>

@@ -19,7 +19,7 @@ Model = Annotated[ModelService, Depends(get_model_service)]
 
 @router.get("/info", response_model=ModelInfo)
 async def model_info(service: Model) -> ModelInfo:
-    """k, explained variance, mean face, first eigenfaces and summary.txt."""
+    """k, explained variance, mean face and first eigenfaces."""
     return await run_in_threadpool(service.info)
 
 
