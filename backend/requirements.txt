@@ -1,0 +1,9 @@
+# Backend for the demo app (plus the project's own requirements)
+-r ../requirements.txt
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+pillow>=10.0
+# tests
+httpx>=0.27
+pytest>=8.0

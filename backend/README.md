@@ -1,0 +1,61 @@
+# Backend (FastAPI)
+
+```powershell
+pip install -r backend/requirements.txt
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000   # from the project root
+python -m pytest backend/tests -q                                 # API + unit tests
+```
+
+Interactive, typed API docs (Pydantic response models): http://127.0.0.1:8000/docs
+
+## Structure
+
+```
+backend/
+  __init__.py            puts the project root on sys.path (detector.py, pca_recognizer.py)
+  main.py                create_app(): lifespan (load models once), CORS, /static/output, routers, logging
+  config.py              Settings: every path, limit and CORS origin; env overrides
+  schemas.py             Pydantic response models for every JSON endpoint
+  dependencies.py        Depends providers: settings, services, shared image input, recognize options
+  core/
+    errors.py            AppError -> InputError 400, NotFoundError 404, PayloadTooLargeError 413,
+                         ServiceUnavailableError 503 + one exception handler ({"detail": ...})
+    uploads.py           body parsing (multipart / urlencoded / JSON / raw image), size limit
+                         enforced while streaming, content-type validation
+    images.py            decode uploads, PNG/JPEG/data-URL encoding, resize for display
+    paths.py             's05/03' parsing, path-traversal-safe dataset file resolution,
+                         'D:\...\Georgia dataset\s01\01.jpg' -> 's01/01'
+    params.py            loose form/JSON value coercion (bool, float, int, k lists)
+    json_safe.py         NaN / Infinity -> null
+    cache.py             thread-safe memoizing cache
+    timing.py            elapsed ms, UTC timestamps
+  routers/               thin HTTP layer, one module per area
+    health.py  dataset.py  detection.py (detect + recognize)  model.py  performance.py  figures.py
+  services/              business logic (no FastAPI imports)
+    container.py         load_model_services(): loads artifacts once, wires the services
+    face_store.py        faces_dataset.npz + split.npz (read-only)
+    eigenspace.py        projection / reconstruction / gallery distances for any k
+    dataset_service.py   subject catalogue, photos, thumbnails, crops, request input image
+    detection_service.py detector.process_image -> DetectResult
+    recognition_service.py nearest training face per person, unknown threshold, reconstruction
+    model_service.py     model summary (cached), reconstruction series
+    performance_service.py metrics.json report, default EER threshold, start evaluation
+    evaluation_job.py    thread-safe background job running run_evaluation.py (subprocess)
+    figures_service.py   list of figure PNGs
+  tests/                 one test file per router + test_core.py unit tests
+```
+
+Request flow: router -> `Depends` (service from `app.state`, parsed input) -> service in
+`run_in_threadpool` -> Pydantic model -> JSON. All model state is loaded once in the lifespan and only
+read afterwards; the only mutable state (caches, evaluation job) is lock-protected and lives on
+`app.state`.
+
+## Configuration (env)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CV_METRICS_PATH` | `output/eval/metrics.json` | alternative metrics file |
+| `CV_CORS_ORIGINS` | `localhost/127.0.0.1` ports 5173 and 4173 | comma separated allowed origins |
+| `CV_MAX_UPLOAD_MB` | `10` | upload size limit (413 above it) |
+
+Full endpoint list and app documentation: [../APP_README.md](../APP_README.md).
