@@ -8,13 +8,13 @@ from typing import Any
 
 import numpy as np
 
-from backend.core.images import face_data_url
-from backend.core.timing import elapsed_ms
-from backend.schemas import Match, RecognitionFields, RecognizeResult, SourceInfo
-from backend.services.dataset_service import DatasetService, InputImage
-from backend.services.detection_service import DetectionService
-from backend.services.eigenspace import Eigenspace, relative_error
-from backend.services.face_store import FaceStore
+from core.images import face_data_url
+from core.timing import elapsed_ms
+from schemas import Match, RecognitionFields, RecognizeResult, SourceInfo
+from services.dataset_service import DatasetService, InputImage
+from services.detection_service import DetectionService
+from services.eigenspace import Eigenspace, relative_error
+from services.face_store import FaceStore
 
 N_WEIGHTS_SHOWN = 10
 DISTANCE_DECIMALS = 4

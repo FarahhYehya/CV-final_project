@@ -1,7 +1,7 @@
 """FastAPI app for the face detection / eigenface demo.
 
-Run from the project root:
-    python -m uvicorn backend.main:app --port 8000
+Run from this backend folder:
+    python -m uvicorn main:app --port 8000
 """
 
 from __future__ import annotations
@@ -15,30 +15,32 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from backend.config import Settings, load_settings
-from backend.core.errors import register_error_handlers
-from backend.routers import dataset, detection, figures, health, model, performance
-from backend.services.container import load_model_services
-from backend.services.evaluation_job import EvaluationJob
-from backend.services.performance_service import PerformanceService
+from config import Settings, load_settings
+from core.errors import register_error_handlers
+from routers import dataset, detection, figures, health, model, performance
+from services.container import load_model_services
+from services.evaluation_job import EvaluationJob
+from services.performance_service import PerformanceService
 
 logger = logging.getLogger(__name__)
 
 API_TITLE = "CV Final Project - Face Detection & Eigenfaces API"
 API_VERSION = "1.0.0"
 LOG_FORMAT = "%(levelname)s:     %(name)s - %(message)s"
+APP_LOGGERS = ("main", "core", "routers", "services")
 ROUTERS = (health.router, dataset.router, detection.router, model.router, performance.router, figures.router)
 
 
 def configure_logging() -> None:
     """Show the backend's INFO logs next to uvicorn's (no-op if already configured)."""
-    backend_logger = logging.getLogger("backend")
-    if backend_logger.handlers:
-        return
-    handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter(LOG_FORMAT))
-    backend_logger.addHandler(handler)
-    backend_logger.setLevel(logging.INFO)
+    for name in APP_LOGGERS:
+        app_logger = logging.getLogger(name)
+        if app_logger.handlers:
+            continue
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter(LOG_FORMAT))
+        app_logger.addHandler(handler)
+        app_logger.setLevel(logging.INFO)
 
 
 async def load_models(app: FastAPI) -> None:

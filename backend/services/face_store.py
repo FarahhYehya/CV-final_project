@@ -7,8 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from backend.core.paths import photo_key, stored_path_to_key
-from backend.schemas import Split
+from core.paths import photo_key, stored_path_to_key
+from schemas import Split
 
 
 @dataclass(frozen=True)

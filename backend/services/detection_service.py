@@ -9,15 +9,15 @@ from typing import Any
 import numpy as np
 
 import detector as face_detector
-from backend.core.images import (
+from core.images import (
     ensure_rgb,
     png_data_url,
     shrink_for_display,
     to_grayscale,
 )
-from backend.core.timing import elapsed_ms
-from backend.schemas import Box, DetectionFields, DetectResult, ImageSize
-from backend.services.dataset_service import InputImage
+from core.timing import elapsed_ms
+from schemas import Box, DetectionFields, DetectResult, ImageSize
+from services.dataset_service import InputImage
 
 
 @dataclass(frozen=True)

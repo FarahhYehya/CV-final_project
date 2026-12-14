@@ -14,8 +14,8 @@ from typing import Any
 from fastapi import Request, UploadFile
 from starlette.types import Message
 
-from backend.config import MEGABYTE
-from backend.core.errors import InputError, PayloadTooLargeError
+from config import MEGABYTE
+from core.errors import InputError, PayloadTooLargeError
 
 FORM_OVERHEAD_BYTES = 64 * 1024
 FILE_FIELDS = ("file", "image", "upload")

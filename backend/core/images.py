@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from backend.core.errors import InputError
+from core.errors import InputError
 
 FACE_SHAPE = (100, 100)
 MAX_DISPLAY_SIDE = 960

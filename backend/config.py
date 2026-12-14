@@ -12,8 +12,6 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from backend import PROJECT_ROOT
-
 MEGABYTE = 1024 * 1024
 DEFAULT_MAX_UPLOAD_MB = 10
 DEFAULT_CORS_ORIGINS = (
@@ -21,6 +19,7 @@ DEFAULT_CORS_ORIGINS = (
     "http://localhost:4173,http://127.0.0.1:4173"
 )
 EVALUATION_TIMEOUT_S = 60 * 60
+PROJECT_ROOT = Path(__file__).resolve().parent   # this backend folder holds code, dataset and outputs
 OUTPUT_DIR = PROJECT_ROOT / "output"
 
 

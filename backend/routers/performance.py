@@ -7,9 +7,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from starlette.concurrency import run_in_threadpool
 
-from backend.dependencies import get_performance_service
-from backend.schemas import EvalRunResponse, EvalStatusWithMetrics, Metrics
-from backend.services.performance_service import PerformanceService
+from dependencies import get_performance_service
+from schemas import EvalRunResponse, EvalStatusWithMetrics, Metrics
+from services.performance_service import PerformanceService
 
 router = APIRouter(prefix="/api/performance", tags=["performance"])
 

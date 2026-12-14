@@ -1,0 +1,40 @@
+Performance evaluation & ROC - summary
+======================================
+generated                : 2026-12-14T00:33:26  (runtime 9 s)
+model                    : eigenfaces, k = 50, 500 train / 248 test faces, 50 persons
+
+1. Closed-set identification
+   rank-1 accuracy       : 58.1%  (144 / 248)
+   rank-5 / rank-10      : 86.3% / 91.9%
+   macro P / R / F1      : 0.622 / 0.584 / 0.580
+
+2. Verification (one-vs-all, 248 genuine / 12152 impostor pairs)
+   AUC                   : 0.9322
+   EER                   : 14.52%  at distance 61.45
+   at EER threshold      : precision 0.107, recall 0.855, F1 0.191
+   mean distance gen/imp : 48.8 / 74.9
+
+3. Reject option (positive = correct NN answer)
+   AUC                   : 0.8036
+   reject 10%            : accuracy of accepted 62.3% (distance <= 56.8)
+   reject 25%            : accuracy of accepted 67.7% (distance <= 51.2)
+   reject 50%            : accuracy of accepted 80.6% (distance <= 45.9)
+
+4. Open set (40 known persons, 10 unknown; 198 known / 150 unknown probes)
+   rank-1 on known       : 59.6%
+   AUC DIR-vs-FAR        : 0.5038  (max possible 0.596)
+   AUC known vs unknown  : 0.7410, EER 32.8% at distance 50.3
+   reference_threshold   : distance 45.0 -> DIR 38.9%, FAR 8.0%
+   eer_threshold         : distance 50.3 -> DIR 48.5%, FAR 32.7%
+   far<=0.01             : distance 38.3 -> DIR 17.7%, FAR 0.7%
+   far<=0.05             : distance 42.7 -> DIR 29.8%, FAR 4.7%
+   far<=0.1              : distance 45.7 -> DIR 40.9%, FAR 10.0%
+
+5. Verification vs number of eigenfaces k
+   k=10: AUC 0.908 EER 17.1% rank-1 42.7%  k=25: AUC 0.933 EER 14.1% rank-1 56.0%  k=50: AUC 0.932 EER 14.5% rank-1 58.1%
+   k=100: AUC 0.926 EER 15.3% rank-1 58.9%  k=252: AUC 0.914 EER 16.9% rank-1 60.5%  k=499: AUC 0.913 EER 16.9% rank-1 60.1%
+
+6. Face detection (750 photos vs 750 face-free strips)
+   AUC                   : 0.9959, EER 3.2% at score 0.637
+   at detector's 0.5     : detection rate 100.0%, false positive rate 37.2%
+   mean score pos / neg  : 0.843 / 0.474

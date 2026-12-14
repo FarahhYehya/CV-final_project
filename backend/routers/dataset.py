@@ -8,9 +8,9 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from backend.dependencies import get_dataset_service
-from backend.schemas import SubjectDetail, SubjectList
-from backend.services.dataset_service import DatasetService
+from dependencies import get_dataset_service
+from schemas import SubjectDetail, SubjectList
+from services.dataset_service import DatasetService
 
 router = APIRouter(prefix="/api/dataset", tags=["dataset"])
 

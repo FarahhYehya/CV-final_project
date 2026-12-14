@@ -9,7 +9,7 @@ chosen k (validation)   : 50  (73.1% of variance, val. acc 54.4%)
 TEST ACCURACY (rank-1)  : 58.1%  (144 / 248)
 test acc at k(95% var)  : 60.5%  (k = 252)
 best test acc any k     : 60.9%  at k = 306  (not used to choose k)
-10 random splits, k=50  : 59.2% +- 1.5%  (min 56.9, max 61.3)
+10 random splits        : 57.8% +- 2.4%  (min 53.6, max 63.3; k re-chosen per split: 26..200)
 drop first s eigenfaces : s=0: 58.1%, s=1: 57.7%, s=2: 56.0%, s=3: 56.5%
 nn distance, correct    : mean 41.4
 nn distance, wrong      : mean 51.2

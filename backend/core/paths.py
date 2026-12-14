@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from backend.core.errors import InputError, NotFoundError
+from core.errors import InputError, NotFoundError
 
 _DATASET_PATH_RE = re.compile(r"(s\d{1,3})[\\/](\d{1,3})(?:\.jpe?g)?\s*$", re.IGNORECASE)
 _SUBJECT_RE = re.compile(r"[sS](\d{1,3})")

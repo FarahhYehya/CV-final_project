@@ -8,11 +8,11 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from backend.config import Settings
-from backend.core.errors import ServiceUnavailableError
-from backend.core.json_safe import sanitize_non_finite
-from backend.schemas import EvalRunResponse, EvalStatusWithMetrics, Metrics, MetricsMeta
-from backend.services.evaluation_job import EvaluationJob, run_script
+from config import Settings
+from core.errors import ServiceUnavailableError
+from core.json_safe import sanitize_non_finite
+from schemas import EvalRunResponse, EvalStatusWithMetrics, Metrics, MetricsMeta
+from services.evaluation_job import EvaluationJob, run_script
 
 logger = logging.getLogger(__name__)
 

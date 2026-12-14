@@ -7,17 +7,17 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from starlette.concurrency import run_in_threadpool
 
-from backend.dependencies import (
+from dependencies import (
     get_detection_service,
     get_grayscale,
     get_input_image,
     get_recognition_service,
     get_recognize_options,
 )
-from backend.schemas import DetectResult, RecognizeResult
-from backend.services.dataset_service import InputImage
-from backend.services.detection_service import DetectionService
-from backend.services.recognition_service import RecognitionService, RecognizeOptions
+from schemas import DetectResult, RecognizeResult
+from services.dataset_service import InputImage
+from services.detection_service import DetectionService
+from services.recognition_service import RecognitionService, RecognizeOptions
 
 router = APIRouter(prefix="/api", tags=["detection"])
 

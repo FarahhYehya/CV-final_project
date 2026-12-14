@@ -1,9 +1,9 @@
 # Backend (FastAPI)
 
 ```powershell
-pip install -r backend/requirements.txt
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000   # from the project root
-python -m pytest backend/tests -q                                 # API + unit tests
+cd backend
+pip install -r requirements.txt
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
 Interactive, typed API docs (Pydantic response models): http://127.0.0.1:8000/docs
@@ -12,7 +12,6 @@ Interactive, typed API docs (Pydantic response models): http://127.0.0.1:8000/do
 
 ```
 backend/
-  __init__.py            puts the project root on sys.path (detector.py, pca_recognizer.py)
   main.py                create_app(): lifespan (load models once), CORS, /static/output, routers, logging
   config.py              Settings: every path, limit and CORS origin; env overrides
   schemas.py             Pydantic response models for every JSON endpoint
@@ -42,8 +41,13 @@ backend/
     performance_service.py metrics.json report, default EER threshold, start evaluation
     evaluation_job.py    thread-safe background job running run_evaluation.py (subprocess)
     figures_service.py   list of figure PNGs
-  tests/                 one test file per router + test_core.py unit tests
+  detector.py  pca_recognizer.py  evaluation.py        project modules used by the services
+  run_detection.py  run_pca.py  run_evaluation.py  compare_skin.py   scripts that build output/
+  Georgia dataset/  templates/  output/                dataset, learned templates, generated artifacts
 ```
+
+This folder is self-contained and is the Python root: run everything from here (no `__init__.py`
+files; `core/`, `routers/` and `services/` are imported as `from core.x import ...`).
 
 Request flow: router -> `Depends` (service from `app.state`, parsed input) -> service in
 `run_in_threadpool` -> Pydantic model -> JSON. All model state is loaded once in the lifespan and only

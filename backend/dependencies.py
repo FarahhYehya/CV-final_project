@@ -7,16 +7,16 @@ from typing import Annotated, Any
 from fastapi import Depends, Request
 from starlette.concurrency import run_in_threadpool
 
-from backend.config import Settings
-from backend.core.errors import ServiceUnavailableError
-from backend.core.params import as_bool, as_optional_float, as_optional_int, clamp
-from backend.core.uploads import ImageRequest, read_image_request
-from backend.services.container import ModelServices
-from backend.services.dataset_service import DatasetService, InputImage
-from backend.services.detection_service import DetectionService
-from backend.services.model_service import ModelService
-from backend.services.performance_service import PerformanceService
-from backend.services.recognition_service import RecognitionService, RecognizeOptions
+from config import Settings
+from core.errors import ServiceUnavailableError
+from core.params import as_bool, as_optional_float, as_optional_int, clamp
+from core.uploads import ImageRequest, read_image_request
+from services.container import ModelServices
+from services.dataset_service import DatasetService, InputImage
+from services.detection_service import DetectionService
+from services.model_service import ModelService
+from services.performance_service import PerformanceService
+from services.recognition_service import RecognitionService, RecognizeOptions
 
 DEFAULT_TOP_K = 5
 MAX_TOP_K = 50

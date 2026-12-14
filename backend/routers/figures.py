@@ -7,10 +7,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from starlette.concurrency import run_in_threadpool
 
-from backend.config import Settings
-from backend.dependencies import get_settings
-from backend.schemas import FigureList
-from backend.services.figures_service import list_figures
+from config import Settings
+from dependencies import get_settings
+from schemas import FigureList
+from services.figures_service import list_figures
 
 router = APIRouter(prefix="/api", tags=["figures"])
 

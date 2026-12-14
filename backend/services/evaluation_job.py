@@ -10,8 +10,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from backend.core.timing import utc_now_iso
-from backend.schemas import EvalStatus
+from core.timing import utc_now_iso
+from schemas import EvalStatus
 
 logger = logging.getLogger(__name__)
 

@@ -6,14 +6,14 @@ from pathlib import Path
 
 import numpy as np
 
-from backend.core.cache import LockedCache
-from backend.core.errors import NotFoundError
-from backend.core.images import FACE_SHAPE, face_data_url
-from backend.core.paths import normalize_subject, photo_key
-from backend.schemas import Eigenface, ModelInfo, Reconstruction, ReconstructionStep
-from backend.services.dataset_service import DatasetService
-from backend.services.eigenspace import Eigenspace, relative_error
-from backend.services.face_store import FaceStore
+from core.cache import LockedCache
+from core.errors import NotFoundError
+from core.images import FACE_SHAPE, face_data_url
+from core.paths import normalize_subject, photo_key
+from schemas import Eigenface, ModelInfo, Reconstruction, ReconstructionStep
+from services.dataset_service import DatasetService
+from services.eigenspace import Eigenspace, relative_error
+from services.face_store import FaceStore
 
 EIGENFACES_SHOWN = 16
 VARIANCE_LEVELS = (0.9, 0.95, 0.99)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.core.errors import InputError
+from core.errors import InputError
 
 TRUE_STRINGS = frozenset({"1", "true", "yes", "on"})
 MAX_K_VALUES = 50

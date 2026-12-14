@@ -20,7 +20,7 @@ are learned from the dataset itself, by averaging.
 | `run_detection.py` | Runs the detector on the whole dataset and saves the crops and figures |
 | `compare_skin.py` | Bayes skin detection from the lecture, compared with the fixed ranges (figure `output/figures/skin_fixed_vs_bayes.png`) |
 | `templates/face_model.npz` | Face templates learned from the dataset (3 edge templates + 1 mean face). Delete it to re-learn |
-| `output/faces_dataset.npz` | **Input for Member 2:** `faces` (750, 100, 100), `labels` (750,), `paths`, `boxes` (x, y, w, h), `methods` |
+| `output/faces_dataset.npz` | **Input for Member 2:** `faces` (750, 100, 100), `labels` (750,), `paths`, `boxes` (x, y, w, h), `methods`. `run_detection.py` now stores `paths` relative to the project folder (`Georgia dataset/s01/01.jpg`); the current file was made before that change and still holds absolute paths from the original machine, so use `detector.resolve_dataset_path(p)` to open them |
 | `output/faces/sXX/NN.png` | Every cropped face, for viewing |
 | `output/figures/` | Pipeline stages, example detections, crops, learned templates |
 | `Georgia dataset/sXX/NN.jpg` | The dataset (50 people × 15 photos) |
@@ -28,9 +28,13 @@ are learned from the dataset itself, by averaging.
 ## How to run
 
 ```
+cd backend
 pip install -r requirements.txt
 python run_detection.py
 ```
+
+All project code, the dataset, `templates/` and `output/` live in `backend/`;
+the paths in this README are relative to that folder.
 
 About 1.5 min for the dataset (plus about 3.5 min the first time, to learn
 the templates).
@@ -52,8 +56,10 @@ else:
 ```
 
 `load_image` accepts jpg, png, webp, bmp, tif, and the file extension can be
-left out of the path. `process_image` accepts colour, grayscale, RGBA and
-float images of any size.
+left out of the path. `process_image` accepts colour, grayscale, RGBA,
+uint8, 16-bit and float (0..1 or 0..255) images of any size; an empty or
+extremely thin image simply gives "no face". All dtype handling is in
+`detector.as_uint8`.
 
 ---
 
@@ -70,9 +76,15 @@ float images of any size.
 ### 2. Cleaning the skin mask
 - **Opening** (3×3) removes small noise, **closing** (5×5) fills the holes of
   the eyes and mouth (`cv2.morphologyEx`).
-- **Connected components** (`cv2.connectedComponentsWithStats`); each region
-  is filtered by **aspect ratio**, **fill ratio**, **minimum area** and
-  **maximum width** to keep only face-like regions.
+- The **skin fraction** of each candidate box is measured on this cleaned
+  mask and is one term of the score (section 3).
+- **Connected components** (`cv2.connectedComponentsWithStats`); regions
+  above a **minimum area** are labelled face-like or not by **aspect
+  ratio**, **fill ratio** and **maximum width**. This label is for
+  information only: it is counted (`info["n_skin_regions"]`) and drawn in
+  the pipeline figure, but it does **not** change the score or the chosen
+  box (the skin fraction uses the whole cleaned mask, so skin-coloured
+  wood counts as skin too; the edge templates are what reject it).
 
 ### 3. Finding the face: multi-scale template matching
 Skin alone is not enough: wood, walls and furniture in this dataset are skin
@@ -90,9 +102,13 @@ coloured. So the face is found by **template matching**:
   each group is averaged (head turned left, frontal, turned right). Every
   window keeps its best match of the 3. Only grouping and averaging: **no
   classifier or model is trained**.
-- **Multi-scale search:** the image is resized to 18 sizes (face height
-  12%–95% of the image) and the templates slide over it with
-  **normalised cross-correlation** (`cv2.matchTemplate`).
+- **Multi-scale search:** the scale list has 18 face heights, geometric
+  from 12% to 95% of the image height, and for each the image is resized so
+  that face fits the template; the templates slide over it with
+  **normalised cross-correlation** (`cv2.matchTemplate`). A scale is only
+  searched if the window plus one cell of margin fits in the resized image
+  (face ≤ ~92% of the height), so the 95% scale is never used: the face
+  heights **actually searched are 12%–84%** (17 scales).
 - **Score** = edge NCC + 0.2 × skin fraction + 0.2 × brightness NCC (with the
   learned mean face). Among candidates within 0.03 of the best score, the
   **largest** box is kept (stops the detector picking just part of the face).
@@ -103,8 +119,11 @@ coloured. So the face is found by **template matching**:
 - Faces smaller than 20 px → treated as no face.
 - Grayscale photos → the edge and brightness parts still work (skin is
   skipped).
-- Large photos are shrunk for detection, tiny photos are enlarged; the crop
-  is always cut from the original photo.
+- Large photos are shrunk for detection (longer side 640 px), tiny photos
+  are enlarged (towards a shorter side of 200 px, longer side at most
+  640 px); the crop is always cut from the
+  original photo. The dataset run (`process_dataset`) uses the same
+  `process_image` code path; for the 640×480 photos the scale is exactly 1.
 
 ### 5. Output
 Each face is cropped, converted to **grayscale**, resized to **100×100** and
@@ -114,18 +133,31 @@ Each face is cropped, converted to **grayscale**, resized to **100×100** and
 
 ## Results
 
-Checked **by eye**: a box counts as correct only if it contains both eyes,
-the nose and the mouth. A box on the background, an ear, a cheek, or one
-that cuts off the mouth counts as wrong.
+**All numbers in this table are a manual visual check, with no script:**
+the boxes were looked at by eye, and there are no ground-truth boxes in
+the repository. A box counts as correct only if it contains both eyes, the
+nose and the mouth. A box on the background, an ear, a cheek, or one that
+cuts off the mouth counts as wrong.
 
-| Test | Result |
+What *is* reproducible: `run_detection.py` finds a box in all 750 photos,
+and the test suite (`tests/`) checks that re-running the detector gives
+exactly the boxes stored in `output/faces_dataset.npz`. The image-level
+detection ROC is computed by `run_evaluation.py` (Member 3).
+
+The rows on unseen people, harder conditions, internet photos and no-person
+pictures come from separate one-off experiments (for example templates
+learned on subjects 1–25 only). Their code and images are **not** in the
+repository: `run_detection.py` always learns from photos 01, 04, 07, 10, 13
+of all 50 subjects, so these rows cannot be re-run as they are.
+
+| Test (manual visual check, no script) | Result |
 |---|---|
-| **Whole dataset** (750 photos, all found) | **750 / 750 correct** |
+| **Whole dataset** (750 photos, all found; includes the 250 photos 01/04/07/10/13 used to learn the templates) | **750 / 750 correct** |
 | **People never seen while learning:** templates learned only on subjects 1–25, tested on **all 375 photos of subjects 26–50** | **373 / 375 correct (99.5 %)** — s37/05 (box on the background), s42/10 (box on the neck) |
 | **Same unseen people, harder conditions:** 868 images made from the photos of subjects 26–50 (darkened, low contrast, warm / cool tint, mirrored, grayscale, close-up, small face) | **857 / 868 correct (98.7 %)** — 4 wrong boxes, 7 missed |
 | Photos from the internet (4 people) | 4 / 4 correct |
 | Pictures with no person (cats, app screenshot, 2 shape scenes) | 4 / 4 correctly "no face"; a cartoon (Pink Panther) was wrongly given a box |
-| Speed | about 0.12 s per photo |
+| Speed (not a visual check; measured on the original machine) | about 0.12 s per photo |
 
 Testing on people the detector never learned from shows it does **not just
 memorise the dataset** (no overfitting). All test photos come from the same
@@ -142,12 +174,14 @@ P(colour | skin) and P(colour | not skin) learned as RGB colour histograms
 P(skin | colour) > 0.5 (MAP). No pixels were labelled by hand: skin pixels
 are taken from inside the faces the detector found (photos 01, 04, 07, 10,
 13 of every person, only faces with two eyes visible), non-skin pixels from
-well outside them.
+well left / right of the face (at any height) or above it.
 
 We also tried the detector with Bayes as its skin step instead of the fixed
-ranges (checked by eye, same tests as above):
+ranges. **Manual visual check, no script:** the detector-with-Bayes variant
+is not in the repository (`compare_skin.py` only draws the comparison
+figure), so this table cannot be re-run.
 
-| | Fixed ranges (used) | Bayes |
+| (manual visual check, no script) | Fixed ranges (used) | Bayes |
 |---|---|---|
 | Whole dataset | **750 / 750** | 746 / 750 |
 | Unseen people | **373 / 375** | 370 / 375 |
@@ -166,7 +200,7 @@ instead of RGB was also tried; it was worse on the normal photos.)
 
 1. **False alarms on cluttered backgrounds with no person:** on strips of
    the dataset's bookshelves / walls with no face in them, about 4 in 10
-   still get a (usually small) "face" box (35 of 81). Photos that contain a
+   still get a (usually small) "face" box (35 of 81, manual check). Photos that contain a
    person are not affected - the real face scores higher. A cartoon (Pink
    Panther) was also reported as a face. Raising the 0.5 cut-off would
    reduce this but reject more real faces; fixing it properly needs a
@@ -175,9 +209,11 @@ instead of RGB was also tried; it was worse on the normal photos.)
    strongly tinted photos.
 3. **Tilted and turned heads:** the 3 templates cover slightly turned heads,
    but not full side profiles.
-4. **Faces smaller than 12% of the image height are not searched.** Allowing
+4. **Only faces 12%–84% of the image height are searched.** Allowing
    smaller faces made the detector pick small background spots more often
-   on this dataset.
+   on this dataset. Faces taller than ~84% of the image (tight close-ups)
+   are not searched either, because the largest (95%) scale does not fit
+   (see section 3); such photos can get a box that is too small, or no face.
 5. **One face per photo:** the detector returns only the best face. Group
    photos give just one person.
 6. **Dataset bias:** most people in Georgia Tech are light / medium skin tone,
@@ -209,7 +245,8 @@ scratch in NumPy (`np.linalg.eigh` only; no sklearn / OpenCV).
 ```
 python -m venv .venv
 .venv\Scripts\activate            # Windows  (Linux/macOS: source .venv/bin/activate)
-pip install -r requirements.txt   # numpy, opencv-python, matplotlib
+cd backend
+pip install -r requirements.txt   # numpy, opencv-python, matplotlib (+ the web API packages)
 python run_detection.py           # Member 1, ~1.5 min (~5 min the first time, to learn the templates)
 python run_pca.py                 # Member 2, ~10 s
 ```
@@ -218,7 +255,7 @@ python run_pca.py                 # Member 2, ~10 s
 from pca_recognizer import EigenfaceRecognizer
 rec = EigenfaceRecognizer.load("output/pca/eigenface_model.npz")
 pred, dist = rec.predict(r["face"])                  # r = D.process_image(...)
-pred, dist = rec.predict(r["face"], threshold=45.0)  # label -1 = unknown person
+pred, dist = rec.predict(r["face"], threshold=45.0)  # distance > 45 -> label -1 (unknown)
 ```
 
 ## Method
@@ -243,7 +280,11 @@ pred, dist = rec.predict(r["face"], threshold=45.0)  # label -1 = unknown person
 - **Split per person (seed 0):** 10 photos train, rest test → **500 / 248**.
 - **k is chosen without the test set:** the training photos are split again
   7 / 3 per person (5 random splits) and the k with the best mean validation
-  accuracy is used. The test set is used once, at that k.
+  accuracy is used. The test set selects nothing: it is used once, at that k
+  (the accuracy-vs-k curve and the skip comparison are for the report only).
+- **Stability:** the whole protocol is repeated on 10 random train / test
+  splits (seeds 0–9), with k re-chosen on validation splits of each split's
+  own training set, so no test photo influences k.
 
 ## Results
 
@@ -253,7 +294,7 @@ pred, dist = rec.predict(r["face"], threshold=45.0)  # label -1 = unknown person
 | k for 90 / 95 / 99 % variance | 161 / 252 / 410 |
 | **Chosen k (validation)** | **50** (73 % of the variance) |
 | **Test accuracy (rank-1)** | **58.1 %** (144 / 248) |
-| Same k, 10 different random splits | 59.2 % ± 1.5 % (56.9 – 61.3) |
+| 10 random splits, k re-chosen per split | 57.8 % ± 2.4 % (53.6 – 63.3; chosen k 26 – 200) |
 | Test accuracy at k = 252 (95 % variance) | 60.5 % |
 | Best test accuracy of any k (for reference, not used) | 60.9 % (k = 306) |
 | Dropping first 1 / 2 / 3 eigenfaces | 57.7 / 56.0 / 56.5 % (worse) |
@@ -263,7 +304,7 @@ pred, dist = rec.predict(r["face"], threshold=45.0)  # label -1 = unknown person
   variance (k = 252) gives 60.5 %, only 2.4 points more than k = 50 for
   five times as many eigenfaces.
 - Dropping the first eigenfaces (a known trick for lighting) does **not**
-  help here, because Member 1's crops are already normalised to mean 0 /
+  help here, most likely because Member 1's crops are already normalised to mean 0 /
   std 1, which removes most of the global lighting change.
 - Wrong matches have larger distances than correct ones, so a distance
   threshold can reject some of them (Member 3's ROC).

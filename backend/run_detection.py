@@ -3,14 +3,17 @@ run_detection.py  -  Member 1 driver script.
 
     python run_detection.py
 
-1. Learns the face templates from the dataset (only if
-   templates/face_model.npz does not exist yet; delete it to re-learn).
-2. Detects + crops every face in "Georgia dataset" -> 100x100 normalised
-   grayscale faces.
+1. Learns the face templates from photos 01, 04, 07, 10, 13 of every
+   person (only if templates/face_model.npz does not exist yet; delete it
+   to re-learn).
+2. Detects + crops every face in "Georgia dataset" with
+   detector.process_dataset -> 100x100 normalised grayscale faces.
 3. Saves
      output/faces/sXX/NN.png       every cropped face (for viewing)
      output/faces_dataset.npz      faces (N,100,100) float32, labels (N,),
-                                   paths, boxes (N,4) x,y,w,h, methods
+                                   paths (relative to the project folder,
+                                   e.g. "Georgia dataset/s01/01.jpg"),
+                                   boxes (N,4) x,y,w,h, methods
                                    -> input for pca_recognizer.py (Member 2)
      output/figures/*.png          pipeline stages, detections, crops,
                                    learned templates
@@ -25,28 +28,39 @@ import matplotlib.pyplot as plt
 
 import detector as D
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(ROOT, "Georgia dataset")
+ROOT = D.PROJECT_DIR
+DATA = D.DATASET_DIR
 OUT = os.path.join(ROOT, "output")
 FIG = os.path.join(OUT, "figures")
 
 
+def project_relpath(path, root=ROOT):
+    """Path relative to the project folder with "/" separators, so the saved
+    npz works on any machine (resolve it again with detector.resolve_dataset_path)."""
+    return os.path.relpath(os.path.abspath(path), root).replace(os.sep, "/")
+
+
 def hog_picture(T, px=16):
-    """Draw an edge template: in every cell one line per edge direction,
-    brighter = that edge is expected there."""
+    """
+    Picture of an edge template T (th, tw, nb): every cell becomes a px x px
+    tile with one line per direction bin, brighter = that edge is expected
+    there. Bin k is centred on gradient direction k * 180 / nb degrees
+    (as in detector.hog_cells); the edge runs across the gradient, so its
+    line is drawn at that angle + 90 degrees. Returns (th*px, tw*px) float.
+    """
     th, tw, nb = T.shape
     out = np.zeros((th * px, tw * px))
     yy, xx = np.mgrid[0:px, 0:px] - (px - 1) / 2.0
     w = np.maximum(T, 0) / (np.maximum(T, 0).max() + 1e-12)
     for k in range(nb):
-        a = (k + 0.5) * np.pi / nb + np.pi / 2       # edge runs across the gradient
+        a = k * np.pi / nb + np.pi / 2                # edge runs across the gradient
         line = (np.abs(-np.sin(a) * xx + np.cos(a) * yy) < 0.8).astype(float)
         out += np.kron(w[..., k], line)
     return out
 
 
 def fig_templates(det, path):
-    """Hand-drawn start face, learned mean face, learned edge templates."""
+    """Figure: hand-drawn start face, learned mean face, learned edge templates."""
     panels = [(D.synthetic_face(), "hand-drawn start"),
               (det.mean_face, "learned mean face\n(brightness)")]
     for i, T in enumerate(det.templates):
@@ -58,15 +72,17 @@ def fig_templates(det, path):
 
 
 def fig_pipeline(path, det, out_path):
-    """All stages for one image."""
+    """Figure: all stages for one image (skin mask, cleaning, components
+    with the face-like label - shown for information, it does not change
+    the detection - detection, crop)."""
     img = D.load_image(path)
     H, W = img.shape[:2]
-    small = D.cv2.resize(img, (W // 4, H // 4), interpolation=D.cv2.INTER_AREA)
+    small = D.cv2.resize(img, (W // det.skin_f, H // det.skin_f), interpolation=D.cv2.INTER_AREA)
     raw = D.skin_mask(small)
-    regions, labels, cleaned = D.skin_regions(img)
+    regions, labels, cleaned = D.skin_regions(img, f=det.skin_f)
     box, info = det.detect(img)
     colors = np.random.default_rng(1).integers(40, 255, size=(labels.max() + 1, 3))
-    colors[0] = 0
+    colors[0] = 0                                      # background stays black
     comp = D.cv2.resize(colors[labels].astype(np.uint8), (W, H),
                         interpolation=D.cv2.INTER_NEAREST)
     for r in regions:
@@ -83,25 +99,30 @@ def fig_pipeline(path, det, out_path):
     plt.tight_layout(); plt.savefig(out_path, dpi=120); plt.close()
 
 
-def fig_examples(res, out_path, n=24, seed=0):
-    """Random detections with their boxes."""
+def fig_examples(res, out_path, n=24, seed=0, cols=6):
+    """Figure: up to n random detections with their boxes."""
+    n = min(n, len(res["paths"]))
+    if n == 0:
+        return
     idx = np.random.default_rng(seed).choice(len(res["paths"]), size=n, replace=False)
-    fig, ax = plt.subplots(n // 6, 6, figsize=(18, n // 6 * 2.4))
+    rows = -(-n // cols)                               # ceil(n / cols)
+    fig, ax = plt.subplots(rows, cols, figsize=(18, rows * 2.4), squeeze=False)
+    for a in ax.ravel():
+        a.axis("off")
     for a, i in zip(ax.ravel(), idx):
         p = res["paths"][i]
         a.imshow(D.draw_box(D.load_image(p), res["boxes"][i], thickness=5))
         a.set_title("%s/%s" % (os.path.basename(os.path.dirname(p)), os.path.basename(p)),
                     fontsize=8)
-        a.axis("off")
     plt.tight_layout(); plt.savefig(out_path, dpi=110); plt.close()
 
 
-def fig_crops(res, out_path, people=8):
-    """All 15 crops of the first few people (one row per person)."""
-    fig, ax = plt.subplots(people, 15, figsize=(15, people * 1.1))
+def fig_crops(res, out_path, people=8, per_person=15):
+    """Figure: the crops of the first few people (one row per person)."""
+    fig, ax = plt.subplots(people, per_person, figsize=(per_person, people * 1.1), squeeze=False)
     for s in range(people):
-        ids = np.where(res["labels"] == s)[0][:15]
-        for j in range(15):
+        ids = np.where(res["labels"] == s)[0][:per_person]
+        for j in range(per_person):
             ax[s, j].axis("off")
             if j < len(ids):
                 ax[s, j].imshow(res["faces"][ids[j]], cmap="gray")
@@ -115,8 +136,7 @@ def main():
 
     if not os.path.exists(D.DEFAULT_MODEL):
         print("learning the face templates (no labels used) ...")
-        D.learn_templates([p for p, _ in items
-                           if int(os.path.basename(p)[:2]) in (1, 4, 7, 10, 13)])
+        D.learn_templates([p for p, _ in items if D.photo_number(p) in D.TEMPLATE_PHOTOS])
     det = D.FaceDetector()
 
     t = time.time()
@@ -124,8 +144,8 @@ def main():
     print("detection done in %.1f s" % (time.time() - t))
     np.savez_compressed(os.path.join(OUT, "faces_dataset.npz"),
                         faces=res["faces"], labels=res["labels"],
-                        paths=np.array(res["paths"]), boxes=res["boxes"],
-                        methods=np.array(res["methods"]))
+                        paths=np.array([project_relpath(p) for p in res["paths"]]),
+                        boxes=res["boxes"], methods=np.array(res["methods"]))
     print("faces found: %d / %d" % (len(res["paths"]), len(items)))
     for p in res["missed"]:
         print("  no face found (left out):", p)

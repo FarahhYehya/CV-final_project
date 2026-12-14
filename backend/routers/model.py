@@ -7,10 +7,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from starlette.concurrency import run_in_threadpool
 
-from backend.core.params import parse_k_list
-from backend.dependencies import get_model_service
-from backend.schemas import ModelInfo, Reconstruction
-from backend.services.model_service import DEFAULT_RECONSTRUCTION_KS, ModelService
+from core.params import parse_k_list
+from dependencies import get_model_service
+from schemas import ModelInfo, Reconstruction
+from services.model_service import DEFAULT_RECONSTRUCTION_KS, ModelService
 
 router = APIRouter(prefix="/api/model", tags=["model"])
 

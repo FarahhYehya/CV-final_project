@@ -8,9 +8,9 @@ from pathlib import Path
 import numpy as np
 
 import detector as face_detector
-from backend.core.cache import LockedCache
-from backend.core.errors import InputError, NotFoundError
-from backend.core.images import (
+from core.cache import LockedCache
+from core.errors import InputError, NotFoundError
+from core.images import (
     decode_image_bytes,
     encode_jpeg,
     encode_png,
@@ -18,7 +18,7 @@ from backend.core.images import (
     png_bytes_to_data_url,
     resize_to_side,
 )
-from backend.core.paths import (
+from core.paths import (
     dataset_file,
     is_subject_dir,
     normalize_subject,
@@ -26,7 +26,7 @@ from backend.core.paths import (
     photo_indices,
     photo_key,
 )
-from backend.schemas import (
+from schemas import (
     Photo,
     SourceInfo,
     Split,
@@ -35,7 +35,7 @@ from backend.schemas import (
     SubjectDetail,
     SubjectList,
 )
-from backend.services.face_store import FaceStore
+from services.face_store import FaceStore
 
 THUMBNAIL_JPEG_QUALITY = 82
 MISSING_INPUT = "Provide an image file (field 'file') or a 'dataset_path' like 's05/03'"

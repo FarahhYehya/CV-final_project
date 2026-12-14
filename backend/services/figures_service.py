@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from backend.config import Settings
-from backend.schemas import Figure, FigureList
+from config import Settings
+from schemas import Figure, FigureList
 
 STATIC_PREFIX = "/static/output/"
 

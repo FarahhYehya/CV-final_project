@@ -6,11 +6,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
-from backend.core.timing import utc_now_iso
-from backend.dependencies import get_performance_service
-from backend.schemas import Health
-from backend.services.container import model_stats
-from backend.services.performance_service import PerformanceService
+from core.timing import utc_now_iso
+from dependencies import get_performance_service
+from schemas import Health
+from services.container import model_stats
+from services.performance_service import PerformanceService
 
 router = APIRouter(prefix="/api", tags=["health"])
 
