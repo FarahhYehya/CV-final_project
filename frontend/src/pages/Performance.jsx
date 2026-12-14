@@ -39,8 +39,8 @@ function MetricsSection({ metrics }) {
     )
   }
   if (!data) return null
-  // key: a re-run evaluation resets the threshold slider to the new EER threshold
-  return <Report key={data.generated_at} m={data} />
+  // key: a re-run evaluation with a new k / EER threshold resets the threshold slider
+  return <Report key={`${data.k}-${data.verification.eer_threshold}`} m={data} />
 }
 
 /** Evaluation report (metrics.json). */

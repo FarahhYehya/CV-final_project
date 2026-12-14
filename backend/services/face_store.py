@@ -38,10 +38,6 @@ class FaceStore:
             return "test"
         return "excluded"
 
-    def label_of_subject(self, subject: str) -> int | None:
-        """Class label of a subject folder, or None if it has no training face."""
-        return next((label for label, name in self.label_to_subject.items() if name == subject), None)
-
     def subject_of_label(self, label: int) -> str:
         """Subject folder of a class label (labels come from the training faces)."""
         return self.label_to_subject[label]

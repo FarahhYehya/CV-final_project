@@ -26,15 +26,7 @@ from core.paths import (
     photo_indices,
     photo_key,
 )
-from schemas import (
-    Photo,
-    SourceInfo,
-    Split,
-    Subject,
-    SubjectBase,
-    SubjectDetail,
-    SubjectList,
-)
+from schemas import Photo, SourceInfo, Split, Subject, SubjectBase, SubjectDetail, SubjectList
 from services.face_store import FaceStore
 
 THUMBNAIL_JPEG_QUALITY = 82
@@ -48,6 +40,14 @@ class InputImage:
 
     pixels: np.ndarray
     source: SourceInfo
+
+
+@dataclass(frozen=True)
+class SubjectEntry:
+    """One 'sXX' folder of the catalogue (internal; the API sends SubjectBase)."""
+
+    info: SubjectBase
+    indices: list[int]
 
 
 def image_url(subject: str, index: int) -> str:
@@ -77,20 +77,19 @@ class DatasetService:
         self._subjects = self._scan_subjects()
 
     # ------------------------------------------------------------ catalogue
-    def _scan_subjects(self) -> list[SubjectBase]:
-        """One SubjectBase per 'sXX' folder with photos, sorted by name."""
+    def _scan_subjects(self) -> list[SubjectEntry]:
+        """One entry per 'sXX' folder with photos, sorted by name."""
         if not self._dir.is_dir():
             return []
         folders = sorted(p for p in self._dir.iterdir() if is_subject_dir(p))
-        return [s for s in map(self._summarize, folders) if s.count]
+        return [s for s in map(self._summarize, folders) if s.indices]
 
-    def _summarize(self, folder: Path) -> SubjectBase:
-        """Counts, label and train share of one subject folder."""
+    def _summarize(self, folder: Path) -> SubjectEntry:
+        """Counts and train share of one subject folder."""
         subject = folder.name
         indices = photo_indices(folder)
-        return SubjectBase(subject=subject, label=self._store.label_of_subject(subject), count=len(indices),
-                           indices=indices, n_train=self._count_train(subject, indices),
-                           cover=indices[0] if indices else None)
+        info = SubjectBase(subject=subject, count=len(indices), n_train=self._count_train(subject, indices))
+        return SubjectEntry(info, indices)
 
     def _count_train(self, subject: str, indices: list[int]) -> int:
         """How many of the subject's photos are in the training split."""
@@ -100,30 +99,25 @@ class DatasetService:
         """Split of a dataset photo."""
         return self._store.split_of(self._store.stored_index(subject, index))
 
-    @property
-    def n_subjects(self) -> int:
-        """Number of subject folders."""
-        return len(self._subjects)
-
     def subject_list(self) -> SubjectList:
-        """All subjects with a cover thumbnail URL."""
-        subjects = [Subject(**s.model_dump(), thumbnail_url=thumbnail_url(s.subject, s.cover))
+        """All subjects with a cover (first photo) thumbnail URL."""
+        subjects = [Subject(**s.info.model_dump(), thumbnail_url=thumbnail_url(s.info.subject, s.indices[0]))
                     for s in self._subjects]
         return SubjectList(count=len(subjects), total_images=sum(s.count for s in subjects), subjects=subjects)
 
-    def _find_subject(self, subject: str) -> SubjectBase:
-        """Subject summary by (normalized) name; NotFoundError if unknown."""
+    def _find_subject(self, subject: str) -> SubjectEntry:
+        """Subject entry by (normalized) name; NotFoundError if unknown."""
         name = normalize_subject(subject)
-        for summary in self._subjects:
-            if summary.subject == name:
-                return summary
+        for entry in self._subjects:
+            if entry.info.subject == name:
+                return entry
         raise NotFoundError(f"Subject {name} not found")
 
     def subject_detail(self, subject: str) -> SubjectDetail:
         """One subject with all photos and their split."""
-        summary = self._find_subject(subject)
-        photos = [self._photo(summary.subject, i) for i in summary.indices]
-        return SubjectDetail(**summary.model_dump(), photos=photos)
+        entry = self._find_subject(subject)
+        photos = [self._photo(entry.info.subject, i) for i in entry.indices]
+        return SubjectDetail(**entry.info.model_dump(), photos=photos)
 
     def _photo(self, subject: str, index: int) -> Photo:
         """Photo entry with URLs and split."""
@@ -177,9 +171,7 @@ class DatasetService:
         """SourceInfo of a dataset photo, with its split flags."""
         stored = self._store.stored_index(subject, index)
         return SourceInfo(source="dataset", dataset_path=photo_key(subject, index), subject=subject,
-                          index=index, dataset_index=stored,
-                          in_training_set=stored in self._store.train_set,
-                          in_test_set=stored in self._store.test_set)
+                          index=index, in_training_set=stored in self._store.train_set)
 
     def resolve_input(self, upload: bytes | None, dataset_path: str | None) -> InputImage:
         """Uploaded bytes win over dataset_path; one of them is required."""

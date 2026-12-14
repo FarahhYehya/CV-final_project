@@ -1,7 +1,11 @@
 Performance evaluation & ROC - summary
 ======================================
+<<<<<<< Updated upstream
 generated                : 2026-12-14T17:16:03  (runtime 1 s)
 model                    : eigenfaces, k = 32, 500 train / 248 test faces, 50 persons
+=======
+model                    : eigenfaces, k = 50  (runtime 2 s)
+>>>>>>> Stashed changes
 
 1. Closed-set identification
    rank-1 accuracy       : 71.4%  (177 / 248)

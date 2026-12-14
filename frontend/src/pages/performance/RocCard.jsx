@@ -36,8 +36,8 @@ export function RocCard({ m, op }) {
   const v = m.verification
 
   return (
-    <Card title="ROC curve - verification" subtitle="Is this face the claimed person? Accept if distance ≤ threshold.">
-      <div className="chart-lg" role="img" aria-label={`Verification ROC curve, AUC ${num(v.auc, 3)}`}>
+    <Card title={`ROC curve - verification (k = ${m.k})`} subtitle={`${m.k} eigenfaces. Is this face the claimed person? Accept if distance ≤ threshold.`}>
+      <div className="chart-lg" role="img" aria-label={`Verification ROC curve for k = ${m.k}, AUC ${num(v.auc, 3)}`}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart margin={{ top: 10, right: 16, bottom: 22, left: 4 }}>
             <CartesianGrid stroke="var(--grid)" />
@@ -45,7 +45,7 @@ export function RocCard({ m, op }) {
             <YAxis dataKey="y" type="number" domain={[0, 1]} ticks={UNIT_TICKS} tick={axisTick} stroke="var(--axis)" tickFormatter={formatUnitTick} label={axisLabel('true positive rate', 10, -90)} />
             <Tooltip contentStyle={tooltipStyle} formatter={(val) => Number(val).toFixed(3)} labelFormatter={(l) => `FPR ${Number(l).toFixed(3)}`} />
             <ReferenceLine segment={[{ x: 0, y: 0 }, { x: 1, y: 1 }]} stroke="var(--axis)" strokeDasharray="4 4" />
-            <Line data={rocPoints(v.roc)} dataKey="y" name={`Verification (AUC ${num(v.auc, 3)})`} stroke={C.blue} strokeWidth={2.5} dot={false} isAnimationActive={false} />
+            <Line data={rocPoints(v.roc)} dataKey="y" name={`k = ${m.k} (AUC ${num(v.auc, 3)})`} stroke={C.blue} strokeWidth={2.5} dot={false} isAnimationActive={false} />
             {op && <ReferenceDot x={op.fpr} y={op.tpr} r={7} fill={C.blue} stroke="var(--surface)" strokeWidth={2} />}
             <Legend verticalAlign="top" height={28} wrapperStyle={{ fontSize: 12 }} />
           </LineChart>

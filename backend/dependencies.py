@@ -2,25 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import Depends, Request
 from starlette.concurrency import run_in_threadpool
 
 from config import Settings
 from core.errors import ServiceUnavailableError
-from core.params import as_bool, as_optional_float, as_optional_int, clamp
+from core.params import as_bool, as_optional_int, clamp
 from core.uploads import ImageRequest, read_image_request
 from services.container import ModelServices
-from services.dataset_service import DatasetService, InputImage
-from services.detection_service import DetectionService
-from services.model_service import ModelService
-from services.performance_service import THRESHOLD_SOURCE_NONE, PerformanceService
-from services.recognition_service import RecognitionService, RecognizeOptions
+from services.dataset_service import InputImage
+from services.performance_service import PerformanceService
+from services.recognition_service import RecognizeOptions
 
 DEFAULT_TOP_K = 5
 MAX_TOP_K = 50
-THRESHOLD_SOURCE_REQUEST = "request"
 
 
 def get_settings(request: Request) -> Settings:
@@ -44,26 +41,6 @@ def get_models(request: Request) -> ModelServices:
 Models = Annotated[ModelServices, Depends(get_models)]
 
 
-def get_dataset_service(models: Models) -> DatasetService:
-    """Dataset service."""
-    return models.dataset
-
-
-def get_detection_service(models: Models) -> DetectionService:
-    """Detection service."""
-    return models.detection
-
-
-def get_recognition_service(models: Models) -> RecognitionService:
-    """Recognition service."""
-    return models.recognition
-
-
-def get_model_service(models: Models) -> ModelService:
-    """Model service."""
-    return models.model
-
-
 async def get_image_request(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> ImageRequest:
     """Parsed body + query parameters of a detect/recognize request (parsed once)."""
     return await read_image_request(request, settings.max_upload_bytes)
@@ -72,10 +49,9 @@ async def get_image_request(request: Request, settings: Annotated[Settings, Depe
 ImageRequestDep = Annotated[ImageRequest, Depends(get_image_request)]
 
 
-async def get_input_image(dataset: Annotated[DatasetService, Depends(get_dataset_service)],
-                          form: ImageRequestDep) -> InputImage:
+async def get_input_image(models: Models, form: ImageRequestDep) -> InputImage:
     """The uploaded or dataset image, decoded in the thread pool."""
-    return await run_in_threadpool(dataset.resolve_input, form.upload, form.params.get("dataset_path"))
+    return await run_in_threadpool(models.dataset.resolve_input, form.upload, form.params.get("dataset_path"))
 
 
 def get_grayscale(form: ImageRequestDep) -> bool:
@@ -83,22 +59,9 @@ def get_grayscale(form: ImageRequestDep) -> bool:
     return as_bool(form.params.get("grayscale", False))
 
 
-def resolve_threshold(params: dict[str, Any], performance: PerformanceService) -> tuple[float | None, str]:
-    """Explicit threshold > disabled via no_threshold > default from metrics.json."""
-    threshold = as_optional_float(params.get("threshold"), "threshold")
-    if threshold is not None:
-        return threshold, THRESHOLD_SOURCE_REQUEST
-    if as_bool(params.get("no_threshold", False)):
-        return None, THRESHOLD_SOURCE_NONE
-    return performance.default_threshold()
-
-
 def get_recognize_options(form: ImageRequestDep, grayscale: Annotated[bool, Depends(get_grayscale)],
-                          performance: Annotated[PerformanceService, Depends(get_performance_service)],
                           ) -> RecognizeOptions:
     """Validated recognition options."""
-    threshold, source = resolve_threshold(form.params, performance)
     top_k = as_optional_int(form.params.get("top_k"), "top_k", DEFAULT_TOP_K)
-    return RecognizeOptions(grayscale=grayscale, threshold=threshold, threshold_source=source,
-                            top_k=clamp(top_k, 1, MAX_TOP_K),
+    return RecognizeOptions(grayscale=grayscale, top_k=clamp(top_k, 1, MAX_TOP_K),
                             k=as_optional_int(form.params.get("k"), "k", None))

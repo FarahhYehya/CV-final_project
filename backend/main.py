@@ -42,29 +42,18 @@ def configure_logging() -> None:
         app_logger.setLevel(logging.INFO)
 
 
-async def load_models(app: FastAPI) -> None:
-    """Load the models in the thread pool; keep the reason if it fails."""
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Load the models once at start-up, in the thread pool; keep the reason if it fails."""
     try:
         app.state.models = await run_in_threadpool(load_model_services, app.state.settings)
         app.state.load_error = None
     except Exception as exc:  # keep serving /api/health with the reason
         app.state.load_error = f"{type(exc).__name__}: {exc}"
         logger.exception("Model loading failed")
-        return
-    logger.info("Models loaded in %.2f s", app.state.models.load_seconds)
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Load everything once at start-up."""
-    await load_models(app)
+    else:
+        logger.info("Models loaded in %.2f s", app.state.models.load_seconds)
     yield
-
-
-def add_middleware(app: FastAPI, settings: Settings) -> None:
-    """CORS for the Vite dev server."""
-    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
-                       allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -76,7 +65,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.performance = PerformanceService(settings, EvaluationJob())
     app.state.models, app.state.load_error = None, "the app has not finished starting"
     register_error_handlers(app)
-    add_middleware(app, settings)
+    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
+                       allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])   # Vite dev server
     for router in ROUTERS:
         app.include_router(router)
     return app

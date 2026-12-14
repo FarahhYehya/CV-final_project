@@ -8,40 +8,26 @@
  * @typedef {object} EvalStatus
  * @property {'idle' | 'running' | 'done' | 'error'} status
  * @property {string | null} started_at
- * @property {string | null} finished_at
  * @property {string | null} error
- * @property {string} log_tail
- * @property {boolean} [metrics_available]
  */
 
 /**
- * POST /api/performance/run (an EvalStatus plus two fields).
- * @typedef {EvalStatus & { started: boolean, message: string }} EvalRunResponse
+ * POST /api/performance/run (an EvalStatus plus a message for the toast).
+ * @typedef {EvalStatus & { message: string }} EvalRunResponse
  */
 
 /**
  * GET /api/health
  * @typedef {object} Health
- * @property {string} status
- * @property {boolean} models_loaded
+ * @property {'ok' | 'error'} status
  * @property {string | null} load_error
- * @property {number | null} n_faces
- * @property {number | null} n_train
- * @property {number | null} n_test
- * @property {number | null} n_subjects
- * @property {number | null} k
- * @property {boolean} metrics_available
- * @property {EvalStatus} evaluation
  */
 
 /**
  * @typedef {object} Subject
  * @property {string} subject
- * @property {number | null} label
  * @property {number} count
- * @property {number[]} indices
  * @property {number} n_train
- * @property {number | null} cover
  * @property {string} thumbnail_url
  */
 
@@ -101,18 +87,14 @@
  * @property {string} [subject]
  * @property {number} [index]
  * @property {boolean} [in_training_set]
- * @property {boolean} [in_test_set]
  */
 
 /**
  * @typedef {object} Match
  * @property {number} rank
- * @property {number} label
  * @property {string} subject
  * @property {number} distance
  * @property {string} match_name
- * @property {number} dataset_index
- * @property {boolean} accepted
  * @property {string} thumbnail
  */
 
@@ -124,17 +106,12 @@
 /**
  * @typedef {object} RecognizeFields
  * @property {number} k
- * @property {number | null} threshold
- * @property {string} threshold_source
- * @property {number | null} predicted_label
  * @property {string | null} predicted_subject
- * @property {number | null} distance
- * @property {boolean | null} unknown
+ * @property {number | null} distance nearest distance; the UI applies the unknown threshold
  * @property {Match[]} top_matches
  * @property {number[]} weights
  * @property {string | null} reconstruction
  * @property {number | null} reconstruction_error
- * @property {boolean | null} correct
  * @property {string} [true_subject]
  * @property {number} [recognition_ms]
  */
@@ -143,11 +120,8 @@
  * GET /api/model/info
  * @typedef {object} ModelInfo
  * @property {number} k
- * @property {number} skip
  * @property {number} n_components
  * @property {number} n_train
- * @property {number} n_classes
- * @property {number} n_test
  * @property {number} variance_at_k
  * @property {Record<string, number>} k_for_variance keys "0.9", "0.95", "0.99"
  * @property {number[]} explained_variance
@@ -159,12 +133,8 @@
 /**
  * GET /api/model/reconstruct
  * @typedef {object} Reconstruction
- * @property {string} subject
- * @property {number} index
  * @property {boolean} in_training_set
  * @property {string} original
- * @property {number} n_components
- * @property {number} model_k
  * @property {{ k: number, image: string, error: number }[]} reconstructions
  */
 
@@ -178,11 +148,8 @@
 /**
  * GET /api/performance (output/eval/metrics.json)
  * @typedef {object} Metrics
- * @property {string} generated_at
  * @property {number} k
- * @property {number} n_train
  * @property {number} n_test
- * @property {number} n_classes
  * @property {{
  *   rank1_accuracy: number,
  *   n_correct: number,

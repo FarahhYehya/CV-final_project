@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from starlette.concurrency import run_in_threadpool
 
 from dependencies import get_performance_service
-from schemas import EvalRunResponse, EvalStatusWithMetrics, Metrics
+from schemas import EvalRunResponse, EvalStatus, Metrics
 from services.performance_service import PerformanceService
 
 router = APIRouter(prefix="/api/performance", tags=["performance"])
@@ -18,7 +18,7 @@ Performance = Annotated[PerformanceService, Depends(get_performance_service)]
 
 @router.get("", response_model=Metrics, response_model_exclude_unset=True)
 async def performance(service: Performance) -> Metrics:
-    """Content of output/eval/metrics.json plus `_meta`; 503 if missing."""
+    """Content of output/eval/metrics.json; 503 if missing."""
     return await run_in_threadpool(service.report)
 
 
@@ -28,7 +28,7 @@ async def run_evaluation(service: Performance) -> EvalRunResponse:
     return service.start_evaluation()
 
 
-@router.get("/status", response_model=EvalStatusWithMetrics)
-async def evaluation_status(service: Performance) -> EvalStatusWithMetrics:
-    """idle / running / done / error plus the log tail."""
-    return service.status()
+@router.get("/status", response_model=EvalStatus)
+async def evaluation_status(service: Performance) -> EvalStatus:
+    """idle / running / done / error."""
+    return service.job.snapshot()

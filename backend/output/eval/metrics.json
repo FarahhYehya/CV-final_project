@@ -1,9 +1,12 @@
 {
+<<<<<<< Updated upstream
  "generated_at": "2026-12-14T17:16:03",
  "k": 32,
  "n_train": 500,
+=======
+ "k": 50,
+>>>>>>> Stashed changes
  "n_test": 248,
- "n_classes": 50,
  "identification": {
   "rank1_accuracy": 0.7137096774193549,
   "n_correct": 177,
@@ -6116,5 +6119,9 @@
   "roc_per_k": "output/eval/figures/roc_per_k.png"
  },
  "notes": "Recognition thresholds are Euclidean distances in eigenface space (accept / positive when distance <= threshold). Curves are downsampled to <= 400 points.",
+<<<<<<< Updated upstream
  "runtime_seconds": 0.9
+=======
+ "runtime_seconds": 2.0
+>>>>>>> Stashed changes
 }

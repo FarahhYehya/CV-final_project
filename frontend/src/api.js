@@ -92,7 +92,6 @@ function buildForm(input, extra) {
 /**
  * @typedef {object} RecognizeOptions
  * @property {boolean} grayscale
- * @property {number | null} threshold null = ask the backend for no threshold (the UI applies its own)
  * @property {number} [topK]
  */
 
@@ -121,8 +120,6 @@ export const api = {
   recognize: (input, opts, signal) => {
     const body = buildForm(input, {
       grayscale: opts.grayscale,
-      threshold: opts.threshold,
-      no_threshold: opts.threshold === null ? true : undefined,
       top_k: opts.topK ?? 5,
     })
     return request('/api/recognize', { method: 'POST', body, signal })

@@ -1,11 +1,11 @@
-"""Eigenface recognition: detect, project, rank the nearest training face of every person."""
+"""Eigenface recognition: detect, project, rank the nearest training face of every person.
+
+The unknown-person threshold is applied by the frontend on `distance`."""
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any
-
 import numpy as np
 
 from core.images import face_data_url
@@ -25,8 +25,6 @@ class RecognizeOptions:
     """Validated options of one recognition request."""
 
     grayscale: bool
-    threshold: float | None
-    threshold_source: str
     top_k: int
     k: int | None
 
@@ -50,17 +48,9 @@ def rank_classes(distances: np.ndarray, labels: np.ndarray) -> list[ClassHit]:
     return sorted(hits)
 
 
-def ground_truth(source: SourceInfo, predicted: str | None, unknown: bool | None) -> dict[str, Any]:
-    """true_subject / correct fields: only dataset photos have a known identity."""
-    if not source.subject:
-        return {"correct": None}
-    correct = None if predicted is None else bool(not unknown and predicted == source.subject)
-    return {"true_subject": source.subject, "correct": correct}
-
-
-def is_accepted(distance: float, threshold: float | None) -> bool:
-    """A match is accepted when there is no threshold or it is within it."""
-    return threshold is None or distance <= threshold
+def ground_truth(source: SourceInfo) -> dict[str, str]:
+    """true_subject field: only dataset photos have a known identity."""
+    return {"true_subject": source.subject} if source.subject else {}
 
 
 class RecognitionService:
@@ -79,46 +69,39 @@ class RecognitionService:
         detection = self._detection.detect(image.pixels, options.grayscale)
         k = self._eigen.clamp_k(options.k)
         if detection.face is None:
-            recognition = self._no_face(k, options, image.source)
+            recognition = self._no_face(k, image.source)
         else:
-            recognition = self._identify(detection.face, k, options, image.source)
+            recognition = self._identify(detection.face, k, options.top_k, image.source)
         return RecognizeResult(**detection.fields.model_dump(),
                                **image.source.model_dump(exclude_unset=True),
                                **recognition.model_dump(exclude_unset=True))
 
     @staticmethod
-    def _no_face(k: int, options: RecognizeOptions, source: SourceInfo) -> RecognitionFields:
+    def _no_face(k: int, source: SourceInfo) -> RecognitionFields:
         """Recognition fields when no face was detected."""
         return RecognitionFields(
-            k=k, threshold=options.threshold, threshold_source=options.threshold_source,
-            predicted_label=None, predicted_subject=None, distance=None, unknown=None,
-            top_matches=[], weights=[], reconstruction=None, reconstruction_error=None,
-            **ground_truth(source, None, None))
+            k=k, predicted_subject=None, distance=None, top_matches=[], weights=[],
+            reconstruction=None, reconstruction_error=None, **ground_truth(source))
 
-    def _identify(self, face: np.ndarray, k: int, options: RecognizeOptions,
-                  source: SourceInfo) -> RecognitionFields:
-        """Rank the persons, decide unknown, and build the reconstruction."""
+    def _identify(self, face: np.ndarray, k: int, top_k: int, source: SourceInfo) -> RecognitionFields:
+        """Rank the persons and build the reconstruction (the client applies the threshold)."""
         started = time.perf_counter()
         weights = self._eigen.project(face, k)
         hits = rank_classes(self._eigen.weight_distances(weights, k), self._eigen.train_labels)
-        matches = [self._match(rank, hit, options.threshold)
-                   for rank, hit in enumerate(hits[:options.top_k], start=1)]
-        unknown = not is_accepted(hits[0].distance, options.threshold)
+        matches = [self._match(rank, hit) for rank, hit in enumerate(hits[:top_k], start=1)]
         reconstruction = self._eigen.reconstruct_weights(weights, k)
         return RecognitionFields(
-            k=k, threshold=options.threshold, threshold_source=options.threshold_source,
-            predicted_label=hits[0].label, predicted_subject=matches[0].subject,
-            distance=round(hits[0].distance, DISTANCE_DECIMALS), unknown=unknown,
+            k=k, predicted_subject=matches[0].subject,
+            distance=round(hits[0].distance, DISTANCE_DECIMALS),
             top_matches=matches, weights=[round(float(w), DISTANCE_DECIMALS) for w in weights[:N_WEIGHTS_SHOWN]],
             reconstruction=face_data_url(reconstruction),
             reconstruction_error=relative_error(reconstruction, face),
             recognition_ms=elapsed_ms(started),
-            **ground_truth(source, matches[0].subject, unknown))
+            **ground_truth(source))
 
-    def _match(self, rank: int, hit: ClassHit, threshold: float | None) -> Match:
+    def _match(self, rank: int, hit: ClassHit) -> Match:
         """Response entry for one ranked person."""
         stored = int(self._store.train_idx[hit.gallery_pos])
-        return Match(rank=rank, label=hit.label, subject=self._store.subject_of_label(hit.label),
+        return Match(rank=rank, subject=self._store.subject_of_label(hit.label),
                      distance=round(hit.distance, DISTANCE_DECIMALS), match_name=self._store.names[stored],
-                     dataset_index=stored, accepted=is_accepted(hit.distance, threshold),
                      thumbnail=self._dataset.stored_face_data_url(stored))

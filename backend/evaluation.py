@@ -27,7 +27,6 @@ identification_analysis, verification_analysis, per_k_analysis, evaluate
 """
 
 import os
-import datetime
 import numpy as np
 
 import detector as Dt
@@ -258,9 +257,26 @@ def identification_analysis(class_distances, test_labels, classes):
     Returns:
         json dict with rank1_accuracy and n_correct.
     """
+    # ---- Rank-1 accuracy (closed-set identification) ----------------------
+    # Question answered: "If the system had to name WHO each test face is,
+    # how often is its FIRST (best) guess correct?"
+    #
+    # dist[i, c] = Euclidean distance (in eigenface / PCA space) between
+    #              test face i and the CLOSEST training face of person c.
+    #              Shape (n_test, C): one row per test face, one column per person.
     dist = np.asarray(class_distances, dtype=np.float64)
+    # Rank all persons by distance for each test face and keep only the #1
+    # (smallest distance). argmin(axis=1) gives the column index of that
+    # person; classes[...] turns the column index into the person's label.
     pred = np.asarray(classes)[dist.argmin(axis=1)]
+    # Boolean array: True where the rank-1 (nearest) person is the true person.
     correct = pred == np.asarray(test_labels)
+    # rank1_accuracy = (# test faces whose nearest person is correct) / n_test
+    #   e.g. 92 correct out of 100 test faces -> 0.92 (92 %).
+    # correct.mean() does exactly this (True=1, False=0).
+    # n_correct = the raw count of correct predictions.
+    # No threshold is involved: the nearest person is always chosen
+    # ("closed-set" = every test person is assumed to be enrolled).
     return dict(rank1_accuracy=float(correct.mean()), n_correct=int(correct.sum()),
                 description=_IDENT_DESC)
 
@@ -327,6 +343,10 @@ def per_k_analysis(faces, labels, train_idx, test_idx, ks):
         fpr, tpr, thr = roc_curve(-dist.ravel(), y)
         e, _ = eer(fpr, tpr, thr)
         a = auc(fpr, tpr)
+        # Rank-1 accuracy for this k (same formula as identification_analysis):
+        # nearest person per test face -> compare with true label -> mean.
+        # Shows how identification accuracy changes with the number of
+        # eigenfaces k kept in the projection.
         r1 = float(np.mean(classes[dist.argmin(1)] == yte))
         out.append(dict(k=int(rec.k_), auc=a, eer=e, rank1_accuracy=r1,
                         roc=roc_json(fpr, tpr)))
@@ -375,9 +395,7 @@ def evaluate(results_path=DEFAULT_RESULTS, faces_path=DEFAULT_FACES, ks=DEFAULT_
     per_k, r_perk = per_k_analysis(faces, labels, tr, te, ks)
 
     metrics = dict(
-        generated_at=datetime.datetime.now().isoformat(timespec="seconds"),
-        k=k, n_train=int(len(R["train_labels"])), n_test=int(len(yte)),
-        n_classes=int(len(classes)),
+        k=k, n_test=int(len(yte)),
         identification=ident, verification=verif, per_k=per_k,
         figures={n: "%s/%s.png" % (figures_dir_rel.rstrip("/"), n) for n in FIGURE_NAMES},
         notes=("Recognition thresholds are Euclidean distances in eigenface space "

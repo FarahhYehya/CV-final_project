@@ -71,7 +71,7 @@ def fig_roc_verification(m, raw):
     fig, ax = plt.subplots(1, 2, figsize=(11, 5))
     for a, log in zip(ax, (False, True)):
         a.plot(rv["fpr"], rv["tpr"], color=C[0],
-               label="one-vs-all verification, AUC = %.3f" % v["auc"])
+               label="k = %d, AUC = %.3f" % (m["k"], v["auc"]))
         a.plot([v["eer"]], [1 - v["eer"]], "o", ms=8, color=C[1],
                label="EER = %.1f%% (distance %.1f)" % (100 * v["eer"], v["eer_threshold"]))
         if log:
@@ -122,9 +122,7 @@ def summary_text(m, runtime):
     return "\n".join([
         "Performance evaluation & ROC - summary",
         "======================================",
-        "generated                : %s  (runtime %.0f s)" % (m["generated_at"], runtime),
-        "model                    : eigenfaces, k = %d, %d train / %d test faces, %d persons"
-        % (m["k"], m["n_train"], m["n_test"], m["n_classes"]),
+        "model                    : eigenfaces, k = %d  (runtime %.0f s)" % (m["k"], runtime),
         "",
         "1. Closed-set identification",
         "   rank-1 accuracy       : %.1f%%  (%d / %d)" % (100 * i["rank1_accuracy"], i["n_correct"], m["n_test"]),

@@ -51,9 +51,6 @@ export function Report({ m }) {
 
   return (
     <>
-      <p className="muted small">
-        Generated {m.generated_at} - k = {m.k}, {m.n_train} train / {m.n_test} test faces, {m.n_classes} people.
-      </p>
       <KpiRow m={m} />
 
       <div className="grid grid-roc">

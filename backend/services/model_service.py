@@ -5,8 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from core.cache import LockedCache
-from core.images import FACE_SHAPE, face_data_url
-from core.paths import normalize_subject
+from core.images import face_data_url
 from pca_recognizer import k_for_variance
 from schemas import Eigenface, ModelInfo, Reconstruction, ReconstructionStep
 from services.dataset_service import DatasetService
@@ -48,11 +47,8 @@ class ModelService:
         """Compute the model summary."""
         ratio = self._eigen.explained_variance_ratio
         cumulative = np.cumsum(ratio)
-        labels = self._eigen.train_labels
         return ModelInfo(
-            k=self._eigen.model_k, skip=self._eigen.skip, n_components=len(ratio),
-            n_train=len(labels), n_classes=len(np.unique(labels)), n_test=len(self._store.test_idx),
-            face_shape=list(FACE_SHAPE),
+            k=self._eigen.model_k, n_components=len(ratio), n_train=len(self._eigen.train_labels),
             variance_at_k=round(float(cumulative[self._eigen.model_k - 1]), RATIO_DECIMALS),
             k_for_variance={str(level): k_for_variance(ratio, level) for level in VARIANCE_LEVELS},
             explained_variance=rounded(ratio),
@@ -71,8 +67,6 @@ class ModelService:
         stored = self._dataset.require_stored(subject, index)
         face = self._store.faces[stored]
         return Reconstruction(
-            subject=normalize_subject(subject), index=index, dataset_index=stored,
             in_training_set=stored in self._store.train_set,
             original=self._dataset.stored_face_data_url(stored),
-            n_components=self._eigen.n_components, model_k=self._eigen.model_k,
             reconstructions=[self._step(face, k) for k in ks])

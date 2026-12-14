@@ -30,16 +30,6 @@ class Eigenspace:
         return int(self._rec.k_)
 
     @property
-    def skip(self) -> int:
-        """Number of leading eigenfaces skipped."""
-        return int(self._rec.skip)
-
-    @property
-    def n_components(self) -> int:
-        """Total number of eigenfaces."""
-        return len(self._rec.eigenvalues_)
-
-    @property
     def explained_variance_ratio(self) -> np.ndarray:
         """Variance share of every eigenface."""
         return self._rec.explained_variance_ratio_

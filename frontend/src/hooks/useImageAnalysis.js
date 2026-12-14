@@ -49,7 +49,7 @@ export function useDetection(selection, grayscale) {
  */
 export function useRecognition(selection, grayscale) {
   const loader = useCallback(
-    (signal) => api.recognize(/** @type {ImageSelection} */ (selection), { grayscale, threshold: null, topK: 5 }, signal),
+    (signal) => api.recognize(/** @type {ImageSelection} */ (selection), { grayscale, topK: 5 }, signal),
     [selection, grayscale],
   )
   const state = useAsync(selection ? loader : null)
