@@ -32,10 +32,10 @@ backend/
     health.py  dataset.py  detection.py (detect + recognize)  model.py  performance.py
   services/              business logic (no FastAPI imports)
     container.py         load_model_services(): loads artifacts once, wires the services
-    face_store.py        faces_dataset.npz + split.npz (read-only)
+    face_store.py        pca/faces_aligned.npz (aligned crops; faces_dataset.npz if absent) + split.npz (read-only)
     eigenspace.py        projection / reconstruction / gallery distances for any k
     dataset_service.py   subject catalogue, photos, thumbnails, crops, request input image
-    detection_service.py detector.process_image -> DetectResult
+    detection_service.py detector.process_image -> DetectResult; aligns the box (align.py) for recognition
     recognition_service.py nearest training face per person, unknown threshold, reconstruction
     model_service.py     model summary (cached), reconstruction series
     performance_service.py metrics.json report, default EER threshold, start evaluation

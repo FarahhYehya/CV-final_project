@@ -2,14 +2,16 @@ PCA / Eigenfaces recognition - summary
 ======================================
 duplicates removed      : s19/14 (= s19/08), s19/15 (= s19/11)
 faces used              : 748 (50 people)
+crops                   : detector boxes fine-aligned to a mean-face template (align.py, template from training photos)
 train / test            : 500 / 248  (10 per person train, seed 0)
 L = A A^T               : 500 x 500  ->  499 non-zero eigenvalues
-k for 90/95/99% var     : 161 / 252 / 410
-chosen k (validation)   : 50  (73.1% of variance, val. acc 54.4%)
-TEST ACCURACY (rank-1)  : 58.1%  (144 / 248)
-test acc at k(95% var)  : 60.5%  (k = 252)
-best test acc any k     : 60.9%  at k = 306  (not used to choose k)
-10 random splits        : 57.8% +- 2.4%  (min 53.6, max 63.3; k re-chosen per split: 26..200)
-drop first s eigenfaces : s=0: 58.1%, s=1: 57.7%, s=2: 56.0%, s=3: 56.5%
-nn distance, correct    : mean 41.4
-nn distance, wrong      : mean 51.2
+k for 90/95/99% var     : 178 / 267 / 417
+chosen k (validation)   : 32  (61.3% of variance, val. acc 70.4%)
+TEST ACCURACY (rank-1)  : 71.4%  (177 / 248)
+test acc at k(95% var)  : 67.7%  (k = 267)
+best test acc any k     : 75.8%  at k = 47  (not used to choose k)
+10 random splits        : 71.3% +- 2.9%  (min 66.5, max 77.8; k re-chosen per split: 26..150)
+drop first s eigenfaces : s=0: 71.4%, s=1: 66.9%, s=2: 66.9%, s=3: 64.9%
+nn distance, correct    : mean 29.1
+nn distance, wrong      : mean 36.6
+without alignment       : 58.1%  (k = 50, same split, plain detector crops)

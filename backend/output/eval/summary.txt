@@ -1,16 +1,16 @@
 Performance evaluation & ROC - summary
 ======================================
-generated                : 2026-12-14T16:58:39  (runtime 4 s)
-model                    : eigenfaces, k = 50, 500 train / 248 test faces, 50 persons
+generated                : 2026-12-14T17:16:03  (runtime 1 s)
+model                    : eigenfaces, k = 32, 500 train / 248 test faces, 50 persons
 
 1. Closed-set identification
-   rank-1 accuracy       : 58.1%  (144 / 248)
+   rank-1 accuracy       : 71.4%  (177 / 248)
 
 2. Verification (one-vs-all, 248 genuine / 12152 impostor pairs)
-   AUC                   : 0.9322
-   EER                   : 14.52%  at distance 61.45
-   at EER threshold      : accuracy 0.855, precision 0.107, recall 0.855, F1 0.191
+   AUC                   : 0.9557
+   EER                   : 11.78%  at distance 46.03
+   at EER threshold      : accuracy 0.882, precision 0.132, recall 0.879, F1 0.230
 
 3. Verification vs number of eigenfaces k
-   k=10: AUC 0.908 EER 17.1% rank-1 42.7%  k=25: AUC 0.933 EER 14.1% rank-1 56.0%  k=50: AUC 0.932 EER 14.5% rank-1 58.1%
-   k=100: AUC 0.926 EER 15.3% rank-1 58.9%  k=252: AUC 0.914 EER 16.9% rank-1 60.5%  k=499: AUC 0.913 EER 16.9% rank-1 60.1%
+   k=10: AUC 0.941 EER 14.5% rank-1 57.7%  k=25: AUC 0.953 EER 11.5% rank-1 69.8%  k=50: AUC 0.955 EER 11.7% rank-1 75.0%
+   k=100: AUC 0.946 EER 12.7% rank-1 71.0%  k=252: AUC 0.935 EER 14.4% rank-1 67.7%  k=499: AUC 0.932 EER 14.9% rank-1 66.5%

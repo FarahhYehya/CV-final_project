@@ -233,12 +233,14 @@ scratch in NumPy (`np.linalg.eigh` only; no sklearn / OpenCV).
 | File / folder | What it is |
 |---|---|
 | `pca_recognizer.py` | `EigenfaceRecognizer` (`fit`, `transform`, `reconstruct`, `distances`, `predict`, `score`, `save`/`load`) + `train_test_split_per_class` |
-| `run_pca.py` | Runs the experiments, saves results and figures |
+| `run_pca.py` | Aligns the faces, runs the experiments, saves results and figures |
+| `output/pca/aligner.npz` | Alignment template (`FaceAligner.load(...)`), learned from the training photos |
+| `output/pca/faces_aligned.npz` | Same rows / keys as `faces_dataset.npz`, crops cut from the aligned boxes (+ `detector_boxes`); used by the evaluation and the web app |
 | `output/pca/split.npz` | `train_idx`, `test_idx` (indices into `faces_dataset.npz`) |
 | `output/pca/eigenface_model.npz` | The fitted recognizer (`EigenfaceRecognizer.load(...)`) |
 | `output/pca/recognition_results.npz` | **Input for Member 3:** `distances` (248 × 500, test → every train face), `class_distances` (248 × 50, test → closest face of each person), `test_labels`, `train_labels`, `classes`, `pred`, `nn_dist`, `k`, accuracy-vs-k arrays |
 | `output/pca/summary.txt` | All numbers below |
-| `align.py` / `run_align.py` | Optional fine alignment of the detector boxes before PCA, and the experiment measuring it (see the last section) |
+| `align.py` / `run_align.py` | Fine alignment of the detector boxes before PCA, and the experiment comparing it with plain detector crops (see the last section) |
 | `output/align/` | Alignment results: `summary.txt`, `results.npz`, `aligner_seed0.npz`, figures |
 | `output/pca/figures/` | mean face + eigenfaces, eigenvalue spectrum / explained variance, reconstruction vs k, accuracy vs k, 2-D projection, example right / wrong matches |
 
@@ -250,7 +252,8 @@ python -m venv .venv
 cd backend
 pip install -r requirements.txt   # numpy, opencv-python, matplotlib (+ the web API packages)
 python run_detection.py           # Member 1, ~1.5 min (~5 min the first time, to learn the templates)
-python run_pca.py                 # Member 2, ~10 s
+python run_pca.py                 # Member 2, ~7 min (with alignment; --no-align: ~10 s, plain crops)
+python run_evaluation.py          # Member 3, ROC / metrics for the model run_pca.py saved
 ```
 
 ```python
@@ -294,17 +297,26 @@ pred, dist = rec.predict(r["face"], threshold=45.0)  # distance > 45 -> label -1
 |---|---|
 | Eigenvalues | 500 × 500 L → 499 non-zero |
 | k for 90 / 95 / 99 % variance | 161 / 252 / 410 |
-| **Chosen k (validation)** | **50** (73 % of the variance) |
-| **Test accuracy (rank-1)** | **58.1 %** (144 / 248) |
-| 10 random splits, k re-chosen per split | 57.8 % ± 2.4 % (53.6 – 63.3; chosen k 26 – 200) |
-| Test accuracy at k = 252 (95 % variance) | 60.5 % |
-| Best test accuracy of any k (for reference, not used) | 60.9 % (k = 306) |
-| Dropping first 1 / 2 / 3 eigenfaces | 57.7 / 56.0 / 56.5 % (worse) |
-| Mean NN distance: correct / wrong matches | 41.4 / 51.2 |
+All numbers use the **aligned crops** (see the last section); the template
+is learned from the training photos only.
 
-- Accuracy rises fast up to k ≈ 40–50 and then grows only slowly: 95 %
-  variance (k = 252) gives 60.5 %, only 2.4 points more than k = 50 for
-  five times as many eigenfaces.
+| | |
+|---|---|
+| Eigenvalues | 500 × 500 L → 499 non-zero |
+| k for 90 / 95 / 99 % variance | 178 / 267 / 417 |
+| **Chosen k (validation)** | **32** (61 % of the variance) |
+| **Test accuracy (rank-1)** | **71.4 %** (177 / 248) |
+| 10 random splits (aligner and k re-fitted per split) | 71.3 % ± 2.9 % (66.5 – 77.8; chosen k 26 – 150) |
+| Same split without alignment (plain detector crops) | 58.1 % (k = 50) |
+| Test accuracy at k = 267 (95 % variance) | 67.7 % |
+| Best test accuracy of any k (for reference, not used) | 75.8 % (k = 47) |
+| Dropping first 1 / 2 / 3 eigenfaces | 66.9 / 66.9 / 64.9 % (worse) |
+| Mean NN distance: correct / wrong matches | 29.1 / 36.6 |
+| Verification (run_evaluation.py): AUC / EER | 0.956 / 11.8 % (was 0.932 / 14.5 % without alignment) |
+
+- Accuracy peaks around k ≈ 30–50 and then **falls**: 95 % variance
+  (k = 267) gives 67.7 %, less than k = 32. The extra eigenfaces mostly
+  code small, person-independent detail (noise for recognition).
 - Dropping the first eigenfaces (a known trick for lighting) does **not**
   help here, most likely because Member 1's crops are already normalised to mean 0 /
   std 1, which removes most of the global lighting change.
@@ -313,14 +325,15 @@ pred, dist = rec.predict(r["face"], threshold=45.0)  # distance > 45 -> label -1
 
 ## Limitations
 
-- ~58 % is typical for plain eigenfaces on Georgia Tech: the 15 photos of a
+- The remaining ~29 % errors come mostly from the photos themselves: the 15 photos of a
   person differ a lot in **pose, expression and lighting**, and PCA finds the
   directions of largest variance, which are mostly lighting / pose, not
   identity (see `projection_2d.png`: people are mixed in the first 2 dimensions).
 - Recognition depends on alignment: all 750 detection crops contain the
   face, but the box position and size still vary with head tilt and pose,
   and PCA compares the crops pixel by pixel. Fine alignment (below) raises
-  accuracy from 57.8 % to 71.3 %.
+  accuracy from 57.8 % to 71.3 %; the alignment search is limited to ±8 %
+  shift / ±10 % scale, so larger framing errors are not corrected.
 - Nearest neighbour with 10 photos per person; people never seen in training
   can only be rejected with a distance threshold.
 
@@ -367,6 +380,9 @@ k chosen on validation, 10 random splits, same splits for both rows):
 - Boxes moved by a median of 9 % of their width (90th percentile 18 %).
 - Figures: `output/align/figures/alignment_examples.png` (detector crop vs
   aligned crop), `mean_face_before_after.png`.
-- **Not yet used by `run_pca.py`, the evaluation or the web app** — they
-  still use the detector crops. Switching changes every downstream number,
-  so it is a group decision.
+- **Used by the whole pipeline:** `run_pca.py` aligns the faces (and writes
+  `output/pca/aligner.npz`, `faces_aligned.npz`), `run_evaluation.py` and
+  the web app read the aligned crops, and the API aligns every uploaded
+  photo's detector box before recognising it (`/api/detect` still shows the
+  detector's own box). `python run_pca.py --no-align` reproduces the
+  unaligned model (58.1 %).
