@@ -14,12 +14,13 @@ import { RocCard } from './RocCard'
  */
 function KpiRow({ m }) {
   const { identification: id, verification: v } = m
+  const at = v.at_eer_threshold
   return (
     <div className="kpis kpis-4">
       <Kpi label="Rank-1 accuracy" value={pct(id.rank1_accuracy)} hint={`${id.n_correct} / ${m.n_test} test faces`} />
       <Kpi label="Verification AUC" value={num(v.auc, 3)} hint={`${count(v.n_genuine)} genuine / ${count(v.n_impostor)} impostor pairs`} />
       <Kpi label="Equal error rate" value={pct(v.eer)} hint={`at distance ${num(v.eer_threshold, 2)}`} />
-      <Kpi label="Macro F1" value={num(id.macro_f1, 3)} hint={`P ${num(id.macro_precision, 3)} / R ${num(id.macro_recall, 3)}`} />
+      <Kpi label="F1 at EER threshold" value={num(at.f1, 3)} hint={`accuracy ${pct(at.accuracy)}, P ${num(at.precision, 3)} / R ${num(at.recall, 3)}`} />
     </div>
   )
 }

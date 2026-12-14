@@ -176,12 +176,6 @@
  */
 
 /**
- * @typedef {object} Hist
- * @property {number[]} bins bin edges (length counts + 1) or bin centres (length counts)
- * @property {number[]} counts
- */
-
-/**
  * GET /api/performance (output/eval/metrics.json)
  * @typedef {object} Metrics
  * @property {string} generated_at
@@ -192,12 +186,7 @@
  * @property {{
  *   rank1_accuracy: number,
  *   n_correct: number,
- *   cmc: { ranks: number[], accuracy: number[] },
- *   per_class_accuracy: Record<string, number>,
- *   macro_precision: number,
- *   macro_recall: number,
- *   macro_f1: number,
- *   confusion_matrix: number[][],
+ *   description?: string,
  * }} identification
  * @property {{
  *   roc: Roc,
@@ -206,22 +195,10 @@
  *   eer_threshold: number | null,
  *   n_genuine: number,
  *   n_impostor: number,
- *   genuine_hist: Hist,
- *   impostor_hist: Hist,
+ *   at_eer_threshold: { accuracy: number, precision: number, recall: number, f1: number },
  *   description?: string,
  * }} verification
- * @property {{ roc: Roc, auc: number, description?: string } | null} [open_set]
- * @property {{ roc: Roc, auc: number, rejection_rate: number[], accuracy_accepted: number[] } | null} [rejection]
  * @property {{ k: number, auc: number, eer: number, rank1_accuracy: number, roc: Roc }[]} [per_k]
- * @property {{
- *   roc: Roc,
- *   auc: number,
- *   detection_rate_at_0_5: number,
- *   false_positive_rate_at_0_5: number,
- *   n_positive: number,
- *   n_negative: number,
- *   description?: string,
- * } | null} [detection]
  */
 
 /**

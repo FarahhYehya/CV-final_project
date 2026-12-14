@@ -237,11 +237,6 @@ class EigenfaceRecognizer:
         k = self.k_ if k is None else k
         return self.eigenfaces_[:, self.skip:self.skip + k]
 
-    @property
-    def components_(self):
-        """The eigenfaces in use with the model k  (D x k_)."""
-        return self.basis()
-
     def train_weights(self, k=None):
         """Training-face weights on the eigenfaces in use  (N x k)."""
         k = self.k_ if k is None else k

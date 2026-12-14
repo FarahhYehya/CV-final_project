@@ -11,26 +11,19 @@ Conventions
   experiments use  score = -distance.
 * In the JSON produced by `evaluate()` recognition thresholds are given back
   in DISTANCE units: a pair / probe is accepted (predicted positive) when
-  distance <= threshold. Detection thresholds are in detector-score units:
-  a window is a face when score >= threshold.
+  distance <= threshold.
 
 Library functions
 -----------------
 roc_curve(scores, is_positive)          -> fpr, tpr, thresholds  (tie-aware)
 auc(x, y)                               -> trapezoid area
-auc_mann_whitney(scores, is_positive)   -> P(score_pos > score_neg) + 0.5 P(=)
 eer(fpr, tpr, thresholds)               -> equal error rate + its threshold
 binary_metrics(scores, is_positive, t)  -> TP/FP/TN/FN, accuracy, precision, recall, F1
-confusion_matrix(y_true, y_pred, labels)
-per_class_prf(cm)  / macro_prf(cm)      -> precision, recall, F1
-cmc_curve(class_distances, true_index)  -> rank-k identification accuracy
-dir_far_curve(dk, correct, du)          -> open-set DIR vs FAR curve
 downsample_curve(...)                   -> <= N points for JSON / plots
 
 Experiments (each returns a JSON-ready dict, plus raw arrays for plotting)
 -----------
-identification_analysis, verification_analysis, rejection_analysis,
-open_set_analysis, per_k_analysis, detection_analysis, evaluate
+identification_analysis, verification_analysis, per_k_analysis, evaluate
 """
 
 import os
@@ -43,31 +36,12 @@ from pca_recognizer import EigenfaceRecognizer
 ROOT = Dt.PROJECT_DIR
 DEFAULT_RESULTS = os.path.join(ROOT, "output", "pca", "recognition_results.npz")
 DEFAULT_FACES = os.path.join(ROOT, "output", "faces_dataset.npz")
-DEFAULT_DATASET = Dt.DATASET_DIR
 
 MAX_POINTS = 400            # every curve in the JSON is downsampled to <= this
-HIST_BINS = 40              # genuine / impostor histogram bins
 JSON_DECIMALS = 6           # floats in curves are rounded to keep the JSON small
 
-REJECT_RATES = (0.1, 0.25, 0.5)        # reject-option operating points
-N_KNOWN = 40                           # open set: s01-s40 enrolled, rest unknown
-REFERENCE_DISTANCE = 45.0              # open set: the README's example threshold
-FAR_TARGETS = (0.01, 0.05, 0.1)        # open set: best DIR with FAR <= target
-
-DETECTOR_THRESHOLD = Dt.MIN_SCORE    # detector.py's own min_score
-NO_WINDOW_SCORE = -1.0      # score of an image where no window could be searched
-BG_MARGIN = 0.3             # face box enlarged by 30 % to exclude hair / ears
-BG_MIN_SIDE = 96            # px; thinner background strips are not used
-DETECTION_SEED = 0
-# Detector-score thresholds start at +inf ("accept nothing"); in the JSON that
-# point is stored as the largest finite score plus this, so it stays finite.
-SCORE_INF_OFFSET = 1e-3
-
 DEFAULT_KS = (10, 25, 50, 100, 252, 499)
-FIGURE_NAMES = ("roc_verification", "roc_open_set", "roc_per_k", "cmc",
-                "confusion_matrix", "score_distributions", "accuracy_vs_rejection",
-                "roc_detection", "det_curve")
-DETECTION_FIGURES = ("roc_detection", "det_curve")
+FIGURE_NAMES = ("roc_verification", "roc_per_k")
 
 
 # ===========================================================================
@@ -143,30 +117,6 @@ def auc(x, y):
     return abs(area)
 
 
-def auc_mann_whitney(scores, is_positive):
-    """AUC as P(random positive scores higher than random negative), ties = 1/2.
-
-    Computed as Mann-Whitney U / (P * N) from mid-ranks in O(n log n); an
-    independent check of the trapezoid AUC of roc_curve() (they are equal).
-
-    Args:
-        scores: (n,) higher = more positive.  is_positive: (n,) truth.
-    Returns:
-        float in [0, 1].
-    """
-    s, y = _as_binary(scores, is_positive)
-    n_pos, n_neg = int(y.sum()), int((~y).sum())
-    order = np.argsort(s, kind="mergesort")
-    sorted_s = s[order]
-    # every run of equal scores gets the mean of the 1-based ranks it spans
-    starts = np.r_[0, np.where(np.diff(sorted_s) != 0)[0] + 1]
-    ends = np.r_[starts[1:], len(sorted_s)]
-    ranks = np.empty(len(s))
-    ranks[order] = np.repeat((starts + ends + 1) / 2.0, ends - starts)
-    u = ranks[y].sum() - n_pos * (n_pos + 1) / 2.0
-    return float(u / (n_pos * n_neg))
-
-
 def eer(fpr, tpr, thresholds):
     """Equal error rate: where FPR (false accept) = FNR = 1 - TPR (false reject).
 
@@ -216,103 +166,6 @@ def binary_metrics(scores, is_positive, threshold):
                 tpr=rec, fpr=fp / (fp + tn) if fp + tn else 0.0)
 
 
-def confusion_matrix(y_true, y_pred, labels=None):
-    """Multi-class confusion matrix, rows = TRUE class, columns = PREDICTED.
-
-    Args:
-        y_true, y_pred: (n,) integer labels.
-        labels: (C,) label order; default = sorted union of both. Samples
-            whose true or predicted label is not in `labels` are ignored.
-    Returns:
-        cm: (C, C) int64, cm[i, j] = samples of labels[i] predicted as labels[j].
-    """
-    y_true = np.asarray(y_true)
-    y_pred = np.asarray(y_pred)
-    labels = np.unique(np.r_[y_true, y_pred]) if labels is None else np.asarray(labels)
-    index = {int(lab): i for i, lab in enumerate(labels)}
-    cm = np.zeros((len(labels), len(labels)), dtype=np.int64)
-    for t, p in zip(y_true, y_pred):
-        if int(t) in index and int(p) in index:
-            cm[index[int(t)], index[int(p)]] += 1
-    return cm
-
-
-def per_class_prf(cm):
-    """Per-class precision, recall, F1 from a confusion matrix (rows = true).
-
-    0 / 0 (a class never predicted / never present) counts as 0, like
-    sklearn's zero_division=0.
-
-    Args:
-        cm: (C, C) counts.
-    Returns:
-        precision, recall, f1: (C,) float64 each.
-    """
-    cm = np.asarray(cm, dtype=np.float64)
-    tp = np.diag(cm)
-    pred_pos, true_pos = cm.sum(axis=0), cm.sum(axis=1)
-    prec = np.divide(tp, pred_pos, out=np.zeros_like(tp), where=pred_pos > 0)
-    rec = np.divide(tp, true_pos, out=np.zeros_like(tp), where=true_pos > 0)
-    s = prec + rec
-    f1 = np.divide(2 * prec * rec, s, out=np.zeros_like(tp), where=s > 0)
-    return prec, rec, f1
-
-
-def macro_prf(cm):
-    """Unweighted mean over classes of precision, recall and F1 -> 3 floats."""
-    p, r, f = per_class_prf(cm)
-    return float(p.mean()), float(r.mean()), float(f.mean())
-
-
-def cmc_curve(class_distances, true_index):
-    """Cumulative Match Characteristic.
-
-    rank of a probe = 1 + classes strictly closer than the true class
-    + classes at EXACTLY the same distance with a smaller index. The tie rule
-    is the one np.argmin uses, so CMC(1) always equals the rank-1 accuracy of
-    the argmin prediction.
-
-    Args:
-        class_distances: (n, C) distance of every probe to every class.
-        true_index: (n,) column of the true class of every probe.
-    Returns:
-        ranks (C,) 1..C, accuracy (C,) CMC(r), probe_rank (n,).
-    """
-    dist = np.asarray(class_distances, dtype=np.float64)
-    ti = np.asarray(true_index, dtype=np.int64)
-    d_true = dist[np.arange(len(ti)), ti][:, None]
-    tie_before = (dist == d_true) & (np.arange(dist.shape[1])[None, :] < ti[:, None])
-    probe_rank = 1 + np.sum(dist < d_true, axis=1) + np.sum(tie_before, axis=1)
-    ranks = np.arange(1, dist.shape[1] + 1)
-    acc = np.array([np.mean(probe_rank <= r) for r in ranks])
-    return ranks, acc, probe_rank
-
-
-def dir_far_curve(known_dist, known_correct, unknown_dist):
-    """Open-set ROC (ISO/IEC 19795-1 style), rule "accept if distance <= t".
-
-    DIR(t) = known probes accepted AND correctly identified / known probes
-    FAR(t) = unknown probes accepted / unknown probes   (false positive
-             identification rate)
-    One point per distinct distance, plus (0, 0) at t = 0 ("accept nothing").
-
-    Args:
-        known_dist: (n_k,) nearest-neighbour distance of the known probes.
-        known_correct: (n_k,) bool, nearest neighbour has the right identity.
-        unknown_dist: (n_u,) nearest-neighbour distance of the unknown probes.
-    Returns:
-        far, dir, thresholds: (m,) each, thresholds increasing (distances).
-    """
-    dk = np.asarray(known_dist, dtype=np.float64)
-    du = np.asarray(unknown_dist, dtype=np.float64)
-    ok = np.asarray(known_correct, dtype=bool)
-    t = np.unique(np.r_[dk, du])
-    # searchsorted(side="right") on sorted distances = count of distances <= t
-    dir_ = np.searchsorted(np.sort(dk[ok]), t, side="right") / len(dk)
-    far = np.searchsorted(np.sort(du), t, side="right") / len(du)
-    return np.r_[0.0, far], np.r_[0.0, dir_], np.r_[0.0, t]
-
-
 def downsample_curve(x, y, *others, max_points=MAX_POINTS):
     """Keep at most max_points points of a curve, evenly spaced along its arc.
 
@@ -350,12 +203,6 @@ def _arc_length_indices(x, y, max_points):
         m -= len(idx) - max_points
 
 
-def histogram(values, bins):
-    """np.histogram as a JSON dict: bins (len B+1 edges), counts (len B)."""
-    counts, edges = np.histogram(np.asarray(values, dtype=np.float64), bins=bins)
-    return dict(bins=_fl(edges), counts=[int(c) for c in counts])
-
-
 # ---------------------------------------------------------------- JSON helpers
 def _fl(a, nd=JSON_DECIMALS):
     """numpy array -> list of plain floats (rounded)."""
@@ -370,14 +217,6 @@ def _dist_thresholds(score_thr):
     """
     t = -np.asarray(score_thr, dtype=np.float64)
     t[~np.isfinite(t)] = 0.0
-    return t
-
-
-def _score_thresholds(score_thr):
-    """Detector-score thresholds; the +inf point becomes max finite + offset."""
-    t = np.asarray(score_thr, dtype=np.float64).copy()
-    fin = np.isfinite(t)
-    t[~fin] = (t[fin].max() if fin.any() else 0.0) + SCORE_INF_OFFSET
     return t
 
 
@@ -396,10 +235,8 @@ def roc_json(fpr, tpr, thr=None, max_points=MAX_POINTS):
 _IDENT_DESC = (
     "Closed-set identification: each of the test faces is given the "
     "label of the person whose closest training face is nearest in "
-    "eigenface space. confusion_matrix[i][j] = test faces of person "
-    "classes[i] predicted as classes[j] (labels are 0-based, "
-    "class_names gives sXX). Macro precision / recall / F1 are "
-    "unweighted means over the persons (0/0 counted as 0).")
+    "eigenface space. rank1_accuracy = fraction of test faces whose "
+    "predicted person is the true one.")
 
 
 def identification_analysis(class_distances, test_labels, classes):
@@ -409,31 +246,13 @@ def identification_analysis(class_distances, test_labels, classes):
         class_distances: (n_test, C) distance to the closest training face of
             every class.  test_labels: (n_test,).  classes: (C,) column labels.
     Returns:
-        (json dict, raw dict with cmc_ranks, cmc, cm).
+        json dict with rank1_accuracy and n_correct.
     """
     dist = np.asarray(class_distances, dtype=np.float64)
-    classes = np.asarray(classes)
-    y_true = np.asarray(test_labels)
-    column = {int(c): i for i, c in enumerate(classes)}
-    true_index = np.array([column[int(lab)] for lab in y_true])
-    pred = classes[dist.argmin(axis=1)]
-    correct = pred == y_true
-    ranks, cmc, _ = cmc_curve(dist, true_index)
-    cm = confusion_matrix(y_true, pred, classes)
-    mp, mr, mf = macro_prf(cm)
-    # per-person accuracy is the per-class recall (0 if a person has no test face)
-    recall = per_class_prf(cm)[1]
-    out = dict(
-        rank1_accuracy=float(correct.mean()), n_correct=int(correct.sum()),
-        cmc=dict(ranks=[int(r) for r in ranks], accuracy=_fl(cmc)),
-        rank5_accuracy=float(cmc[min(4, len(cmc) - 1)]),
-        per_class_accuracy={str(int(c)): float(r) for c, r in zip(classes, recall)},
-        class_names=["s%02d" % (int(c) + 1) for c in classes],
-        macro_precision=mp, macro_recall=mr, macro_f1=mf,
-        confusion_matrix=cm.tolist(),
-        description=_IDENT_DESC)
-    raw = dict(cmc_ranks=ranks, cmc=cmc, cm=cm)
-    return out, raw
+    pred = np.asarray(classes)[dist.argmin(axis=1)]
+    correct = pred == np.asarray(test_labels)
+    return dict(rank1_accuracy=float(correct.mean()), n_correct=int(correct.sum()),
+                description=_IDENT_DESC)
 
 
 _VERIF_DESC = (
@@ -441,12 +260,13 @@ _VERIF_DESC = (
     "enrolled person, the claim 'this face is person c' is accepted "
     "when the distance to the closest training face of c is <= "
     "threshold. Genuine pairs = true person (n_genuine), impostor "
-    "pairs = all other persons (n_impostor). Thresholds and histogram "
-    "bins are Euclidean DISTANCES in eigenface space (positive = "
-    "distance <= threshold); score used for the ROC = -distance.")
+    "pairs = all other persons (n_impostor). Thresholds are Euclidean "
+    "DISTANCES in eigenface space (positive = distance <= threshold); "
+    "score used for the ROC = -distance. at_eer_threshold = accuracy, "
+    "precision, recall and F1 at the EER threshold.")
 
 
-def verification_analysis(class_distances, test_labels, classes, n_bins=HIST_BINS):
+def verification_analysis(class_distances, test_labels, classes):
     """One-vs-all verification ("is this face person c?").
 
     genuine  = distance to the TRUE person     (n_test scores)
@@ -455,9 +275,8 @@ def verification_analysis(class_distances, test_labels, classes, n_bins=HIST_BIN
 
     Args:
         class_distances: (n_test, C).  test_labels: (n_test,).  classes: (C,).
-        n_bins: histogram bins of the two distance distributions.
     Returns:
-        (json dict, raw dict with fpr, tpr, dist, y, edges).
+        (json dict, raw dict with fpr, tpr).
     """
     classes = np.asarray(classes)
     is_genuine = np.asarray(test_labels)[:, None] == classes[None, :]
@@ -465,181 +284,14 @@ def verification_analysis(class_distances, test_labels, classes, n_bins=HIST_BIN
     y = is_genuine.ravel()
     fpr, tpr, thr = roc_curve(-dist, y)
     e, t_score = eer(fpr, tpr, thr)
-    edges = np.linspace(dist.min(), dist.max(), n_bins + 1)
-    out = dict(
-        roc=roc_json(fpr, tpr, _dist_thresholds(thr)),
-        auc=auc(fpr, tpr), auc_mann_whitney=auc_mann_whitney(-dist, y),
-        eer=e, eer_threshold=float(-t_score),
-        n_genuine=int(y.sum()), n_impostor=int((~y).sum()),
-        genuine_hist=histogram(dist[y], edges),
-        impostor_hist=histogram(dist[~y], edges),
-        at_eer_threshold=binary_metrics(-dist, y, t_score),
-        genuine_mean_distance=float(dist[y].mean()),
-        impostor_mean_distance=float(dist[~y].mean()),
-        description=_VERIF_DESC)
-    raw = dict(fpr=fpr, tpr=tpr, dist=dist, y=y, edges=edges)
-    return out, raw
-
-
-_REJ_DESC = (
-    "Closed-set reject option: the nearest-neighbour answer is "
-    "accepted when its distance <= threshold (DISTANCE units). ROC "
-    "positives = correctly identified test faces, negatives = wrongly "
-    "identified ones. rejection_rate[i] / accuracy_accepted[i]: "
-    "fraction of test faces rejected and rank-1 accuracy of the "
-    "accepted ones when the rejection_distance_threshold[i] is used.")
-
-
-def accuracy_vs_rejection(nn_dist, correct):
-    """Accuracy of the accepted faces when the largest distances are rejected.
-
-    Args:
-        nn_dist: (n,) nearest-neighbour distances.  correct: (n,) bool.
-    Returns:
-        rejection_rate, accuracy_accepted, distance_threshold: (n,) each,
-        ordered from "reject nothing" (rate 0) to "accept only the closest".
-    """
-    order = np.argsort(nn_dist, kind="mergesort")
-    n = len(order)
-    n_accepted = np.arange(1, n + 1)               # accept the n_accepted closest
-    acc = np.cumsum(correct[order]) / n_accepted
-    rej = 1.0 - n_accepted / n
-    return rej[::-1], acc[::-1], nn_dist[order][::-1]
-
-
-def rejection_analysis(nn_dist, correct):
-    """Reject option of the closed-set classifier.
-
-    The nearest-neighbour decision is accepted only if its distance <= t;
-    positive = correct prediction, negative = wrong prediction. Also reports
-    the accuracy of the accepted faces vs the fraction rejected.
-
-    Args:
-        nn_dist: (n,) nearest-neighbour distances.  correct: (n,) bool.
-    Returns:
-        (json dict, raw dict with fpr, tpr, rej, acc).
-    """
-    d = np.asarray(nn_dist, dtype=np.float64)
-    c = np.asarray(correct, dtype=bool)
-    fpr, tpr, thr = roc_curve(-d, c)
-    rej, acc, thr_rej = accuracy_vs_rejection(d, c)
-    # this curve is already monotonic in rejection rate: even index steps suffice
-    n = len(d)
-    idx = (np.unique(np.round(np.linspace(0, n - 1, MAX_POINTS)).astype(int))
-           if n > MAX_POINTS else np.arange(n))
-    ops = {}
-    for rate in REJECT_RATES:
-        j = int(np.argmin(np.abs(rej - rate)))
-        ops["reject_%d%%" % int(rate * 100)] = dict(
-            rejection_rate=float(rej[j]), accuracy_accepted=float(acc[j]),
-            distance_threshold=float(thr_rej[j]))
     out = dict(
         roc=roc_json(fpr, tpr, _dist_thresholds(thr)),
         auc=auc(fpr, tpr),
-        rejection_rate=_fl(rej[idx]), accuracy_accepted=_fl(acc[idx]),
-        rejection_distance_threshold=_fl(thr_rej[idx]),
-        operating_points=ops,
-        n_correct=int(c.sum()), n_wrong=int((~c).sum()),
-        description=_REJ_DESC)
-    raw = dict(fpr=fpr, tpr=tpr, rej=rej, acc=acc)
-    return out, raw
-
-
-# ------------------------------------------------------------------- open set
-_OPEN_DESC = (
-    "True open-set (watch-list) test: the eigenface recognizer is "
-    "re-trained with the same k on the training faces of persons "
-    "s01-s%02d only. Known probes = their test faces; unknown probes = "
-    "all faces of s%02d-s%02d (never seen in training). A probe is "
-    "accepted when its nearest-neighbour DISTANCE <= threshold. "
-    "roc.tpr = detection-and-identification rate (accepted AND correct "
-    "identity, over known probes), roc.fpr = false accept rate "
-    "(accepted unknown probes); auc = area under this DIR-vs-FAR curve "
-    "(at most dir_max, the rank-1 accuracy on the known persons). "
-    "known_unknown_roc ignores identity: positive = known person.")
-
-
-def open_set_split(labels, train_idx, test_idx, n_known=N_KNOWN):
-    """Watch-list split: the first n_known persons are enrolled.
-
-    Args:
-        labels: (N,) label of every face.  train_idx, test_idx: closed-set split.
-    Returns:
-        dict known (persons), classes (all persons), train (enrolled training
-        faces), known_probes (their test faces), unknown_probes (every
-        train + test face of the other persons) - index arrays into labels.
-    """
-    classes = np.unique(labels)
-    known = classes[:n_known]
-    tr, te = np.asarray(train_idx), np.asarray(test_idx)
-    all_used = np.sort(np.r_[tr, te])
-    return dict(known=known, classes=classes,
-                train=tr[np.isin(labels[tr], known)],
-                known_probes=te[np.isin(labels[te], known)],
-                unknown_probes=all_used[~np.isin(labels[all_used], known)])
-
-
-def _open_set_point(t, dk, ok, du):
-    """DIR / FAR / known-accept rate at one distance threshold t."""
-    return dict(distance_threshold=float(t),
-                dir=float(np.mean(ok & (dk <= t))),
-                far=float(np.mean(du <= t)),
-                known_accept_rate=float(np.mean(dk <= t)))
-
-
-def _open_set_operating_points(far, thresholds, dk, ok, du, ref_threshold, eer_dist):
-    """Reference / EER / best-DIR-at-FAR-target operating points."""
-    ops = {"reference_threshold": _open_set_point(ref_threshold, dk, ok, du),
-           "eer_threshold": _open_set_point(eer_dist, dk, ok, du)}
-    for target in FAR_TARGETS:
-        # far is non-decreasing in t: the largest t with FAR <= target has max DIR
-        j = int(np.searchsorted(far, target, side="right") - 1)
-        ops["far<=%g" % target] = _open_set_point(thresholds[j], dk, ok, du)
-    return ops
-
-
-def open_set_analysis(faces, labels, train_idx, test_idx, k, n_known=N_KNOWN,
-                      ref_threshold=REFERENCE_DISTANCE):
-    """True open-set (watch-list) experiment.
-
-    The recognizer is re-trained, with the same k, on the training faces of
-    the first n_known persons only (see open_set_split). A probe is accepted
-    when its nearest-neighbour distance <= t; DIR vs FAR (dir_far_curve) is
-    the open-set ROC, whose maximum is the rank-1 accuracy on the known
-    persons, not 1. A second ROC (known vs unknown) ignores identity.
-
-    Args:
-        faces: (N, ...) face crops.  labels: (N,).  train_idx, test_idx: split.
-        k: number of eigenfaces.  ref_threshold: distance of a reported point.
-    Returns:
-        (json dict, raw dict with far, dir, fpr_ku, tpr_ku).
-    """
-    sp = open_set_split(labels, train_idx, test_idx, n_known)
-    rec = EigenfaceRecognizer(n_components=int(k)).fit(faces[sp["train"]],
-                                                       labels[sp["train"]])
-    pk, dk = rec.predict(faces[sp["known_probes"]])
-    _, du = rec.predict(faces[sp["unknown_probes"]])
-    ok = pk == labels[sp["known_probes"]]
-    far, dir_, t_all = dir_far_curve(dk, ok, du)
-
-    y_known = np.r_[np.ones(len(dk), bool), np.zeros(len(du), bool)]
-    fpr_ku, tpr_ku, thr_ku = roc_curve(-np.r_[dk, du], y_known)
-    e_ku, t_ku = eer(fpr_ku, tpr_ku, thr_ku)
-    ops = _open_set_operating_points(far, t_all, dk, ok, du, ref_threshold, -t_ku)
-
-    n_known_p, n_all = len(sp["known"]), len(sp["classes"])
-    out = dict(
-        roc=roc_json(far, dir_, t_all),
-        auc=auc(far, dir_), dir_max=float(ok.mean()),
-        known_unknown_roc=roc_json(fpr_ku, tpr_ku, _dist_thresholds(thr_ku)),
-        known_unknown_auc=auc(fpr_ku, tpr_ku), known_unknown_eer=e_ku,
-        known_unknown_eer_threshold=float(-t_ku),
-        operating_points=ops,
-        n_known_persons=int(n_known_p), n_unknown_persons=int(n_all - n_known_p),
-        n_known_probes=int(len(dk)), n_unknown_probes=int(len(du)),
-        n_train=int(len(sp["train"])), k=int(rec.k_),
-        description=_OPEN_DESC % (n_known_p, n_known_p + 1, n_all))
-    raw = dict(far=far, dir=dir_, fpr_ku=fpr_ku, tpr_ku=tpr_ku)
+        eer=e, eer_threshold=float(-t_score),
+        n_genuine=int(y.sum()), n_impostor=int((~y).sum()),
+        at_eer_threshold=binary_metrics(-dist, y, t_score),
+        description=_VERIF_DESC)
+    raw = dict(fpr=fpr, tpr=tpr)
     return out, raw
 
 
@@ -672,121 +324,6 @@ def per_k_analysis(faces, labels, train_idx, test_idx, ks):
     return out, raw
 
 
-# ------------------------------------------------------------------- detection
-def background_crop(shape, box, rng, margin=BG_MARGIN, min_side=BG_MIN_SIDE):
-    """A face-free rectangle of the photo, used as a detection negative.
-
-    One of the 4 strips (left, right, above, below) outside the face box
-    enlarged by `margin` on every side; strips whose shorter side is
-    < min_side are not used, one of the rest is picked with `rng`.
-
-    Args:
-        shape: image shape (H, W[, 3]).  box: face box (x, y, w, h).
-        rng: np.random.Generator.
-    Returns:
-        (x0, y0, x1, y1) or None if no strip is large enough.
-    """
-    H, W = shape[:2]
-    x, y, w, h = box
-    ex0 = max(0, int(x - margin * w))
-    ex1 = min(W, int(np.ceil(x + w + margin * w)))
-    ey0 = max(0, int(y - margin * h))
-    ey1 = min(H, int(np.ceil(y + h + margin * h)))
-    strips = [(0, 0, ex0, H), (ex1, 0, W, H), (0, 0, W, ey0), (0, ey1, W, H)]
-    ok = [s for s in strips if min(s[2] - s[0], s[3] - s[1]) >= min_side]
-    if not ok:
-        return None
-    return ok[int(rng.integers(len(ok)))]
-
-
-def _image_score(img, det):
-    """(best-window score or NO_WINDOW_SCORE, detector's found flag) of one image."""
-    r = Dt.process_image(img, det)
-    s = r["info"]["score"]
-    return (NO_WINDOW_SCORE if s is None else float(s)), bool(r["found"])
-
-
-def detection_scores(paths, boxes, dataset_root, step=1, seed=DETECTION_SEED,
-                     verbose=True):
-    """Run the real detector (detector.process_image, unchanged) on
-      positives: the dataset photos (one face each)
-      negatives: one face-free background strip of each photo.
-
-    The score is the detector's best window score, so a negative's score is
-    "how face-like is the most face-like window of a face-free image".
-
-    Args:
-        paths: (N,) stored photo paths.  boxes: (N, 4) face boxes (x, y, w, h).
-        dataset_root: local dataset folder.  step: use every step-th photo.
-    Returns:
-        dict pos, pos_found, neg, neg_found, neg_rect (M, 5: photo, x0, y0,
-        x1, y1), step, seed.
-    """
-    det = Dt.FaceDetector()
-    rng = np.random.default_rng(seed)
-    pos, pos_found, neg, neg_found, neg_rect = [], [], [], [], []
-    selected = np.arange(0, len(paths), step)
-    for n, i in enumerate(selected):
-        img = Dt.load_image(Dt.resolve_dataset_path(paths[i], dataset_root))
-        s, found = _image_score(img, det)
-        pos.append(s)
-        pos_found.append(found)
-        rect = background_crop(img.shape, boxes[i], rng)
-        if rect is not None:
-            x0, y0, x1, y1 = rect
-            s, found = _image_score(img[y0:y1, x0:x1], det)
-            neg.append(s)
-            neg_found.append(found)
-            neg_rect.append((int(i),) + tuple(int(v) for v in rect))
-        if verbose and (n + 1) % 100 == 0:
-            print("  detection: %d / %d photos" % (n + 1, len(selected)), flush=True)
-    return dict(pos=np.array(pos), pos_found=np.array(pos_found),
-                neg=np.array(neg), neg_found=np.array(neg_found),
-                neg_rect=np.array(neg_rect, dtype=np.int64).reshape(-1, 5),
-                step=step, seed=seed)
-
-
-_DET_DESC = (
-    "Image-level detection ROC of the unchanged detector "
-    "(detector.process_image). Positives = Georgia Tech photos (one "
-    "face each); negatives = one face-free strip per photo (left / "
-    "right / above / below the detected face box enlarged by 30%%, "
-    "shorter side >= 96 px, chosen at random with seed %d). Score = the "
-    "detector's best-window score (edge NCC + 0.2 skin + 0.2 brightness "
-    "NCC); thresholds are in detector-score units (face if score >= "
-    "threshold), -1 = no candidate window. The detector itself uses "
-    "0.5: detection_rate_at_0_5 / false_positive_rate_at_0_5 are the "
-    "fractions of photos / strips where it reports a face. Positives "
-    "are counted as detections without re-checking the box (the boxes "
-    "were verified by eye, 750/750, see README).")
-
-
-def detection_analysis(det_scores):
-    """Image-level detection ROC from detection_scores() output.
-
-    Args:
-        det_scores: dict from detection_scores (or its cached npz).
-    Returns:
-        (json dict, raw dict with fpr, tpr, pos, neg).
-    """
-    pos, neg = det_scores["pos"], det_scores["neg"]
-    s = np.r_[pos, neg]
-    y = np.r_[np.ones(len(pos), bool), np.zeros(len(neg), bool)]
-    fpr, tpr, thr = roc_curve(s, y)
-    e, t = eer(fpr, tpr, thr)
-    out = dict(
-        roc=roc_json(fpr, tpr, _score_thresholds(thr)),
-        auc=auc(fpr, tpr), eer=e, eer_threshold=float(t),
-        detection_rate_at_0_5=float(np.mean(det_scores["pos_found"])),
-        false_positive_rate_at_0_5=float(np.mean(det_scores["neg_found"])),
-        n_positive=int(len(pos)), n_negative=int(len(neg)),
-        positive_mean_score=float(pos.mean()), negative_mean_score=float(neg.mean()),
-        photo_step=int(det_scores["step"]),
-        description=_DET_DESC % det_scores["seed"])
-    raw = dict(fpr=fpr, tpr=tpr, pos=pos, neg=neg)
-    return out, raw
-
-
 # ===========================================================================
 # 3. Everything
 # ===========================================================================
@@ -796,50 +333,13 @@ def _require_file(path, made_by):
         raise FileNotFoundError("%s not found - run `python %s` first" % (path, made_by))
 
 
-def _detection_results(faces_npz, dataset_root, cache, redo, step, verbose, log):
-    """Detector scores from the cache (same step and seed) or by running the detector.
-
-    Args:
-        faces_npz: loaded faces_dataset.npz (paths, boxes).  cache: .npz path
-        or None.  redo: ignore the cache.  step: photo step.
-        verbose: print detector progress.  log: print-like logger.
-    Returns:
-        dict as returned by detection_scores.
-    """
-    if cache and os.path.isfile(cache) and not redo:
-        with np.load(cache) as c:
-            cached = {key: c[key] for key in c.files}
-        # older caches have no seed; a different step or seed means other photos / strips
-        if int(cached["step"]) == step and int(cached.get("seed", -1)) == DETECTION_SEED:
-            log("detection scores loaded from cache", cache)
-            return cached
-        log("detection cache is for another step / seed - recomputing")
-    log("detection: running the detector on photos and background strips ...")
-    det = detection_scores(faces_npz["paths"], faces_npz["boxes"], dataset_root,
-                           step=step, verbose=verbose)
-    if cache:
-        os.makedirs(os.path.dirname(cache), exist_ok=True)
-        np.savez_compressed(cache, **det)
-    return det
-
-
-def _figure_paths(figures_dir_rel, with_detection):
-    """{figure name: relative png path} for the figures that will be drawn."""
-    names = [n for n in FIGURE_NAMES if with_detection or n not in DETECTION_FIGURES]
-    return {n: "%s/%s.png" % (figures_dir_rel.rstrip("/"), n) for n in names}
-
-
-def evaluate(results_path=DEFAULT_RESULTS, faces_path=DEFAULT_FACES,
-             dataset_root=DEFAULT_DATASET, ks=DEFAULT_KS, n_known=N_KNOWN,
-             run_detection=True, detection_cache=None, redo_detection=False,
-             detection_step=1, figures_dir_rel="output/eval/figures",
-             return_raw=False, verbose=True):
+def evaluate(results_path=DEFAULT_RESULTS, faces_path=DEFAULT_FACES, ks=DEFAULT_KS,
+             figures_dir_rel="output/eval/figures", return_raw=False, verbose=True):
     """Run every analysis and return the metrics dict (the metrics.json schema).
 
     Args:
         results_path: run_pca.py output.  faces_path: run_detection.py output.
-        detection_cache: .npz where the slow (~2-3 min) detector scores are
-            stored / re-used.  return_raw: also return the full arrays.
+        ks: numbers of eigenfaces compared.  return_raw: also return the full arrays.
     Returns:
         metrics dict, or (metrics, raw dict) when return_raw.
     Raises:
@@ -851,39 +351,25 @@ def evaluate(results_path=DEFAULT_RESULTS, faces_path=DEFAULT_FACES,
     with np.load(results_path) as f:
         R = {key: f[key] for key in f.files}
     with np.load(faces_path) as f:
-        faces_npz = {key: f[key] for key in f.files}
+        faces, labels = f["faces"], f["labels"]
     k, classes, yte = int(R["k"]), R["classes"], R["test_labels"]
-    faces, labels = faces_npz["faces"], faces_npz["labels"]
     tr, te = R["train_idx"], R["test_idx"]
 
-    log("identification / verification / rejection ...")
-    ident, r_ident = identification_analysis(R["class_distances"], yte, classes)
+    log("identification / verification ...")
+    ident = identification_analysis(R["class_distances"], yte, classes)
     verif, r_verif = verification_analysis(R["class_distances"], yte, classes)
-    rej, r_rej = rejection_analysis(R["nn_dist"], R["pred"] == yte)
-    log("open-set experiment (re-training on %d persons) ..." % n_known)
-    open_set, r_open = open_set_analysis(faces, labels, tr, te, k, n_known=n_known)
     log("ROC for k in %s ..." % (list(ks),))
     per_k, r_perk = per_k_analysis(faces, labels, tr, te, ks)
-
-    detection, r_det = None, None
-    if run_detection:
-        det = _detection_results(faces_npz, dataset_root, detection_cache,
-                                 redo_detection, detection_step, verbose, log)
-        detection, r_det = detection_analysis(det)
 
     metrics = dict(
         generated_at=datetime.datetime.now().isoformat(timespec="seconds"),
         k=k, n_train=int(len(R["train_labels"])), n_test=int(len(yte)),
         n_classes=int(len(classes)),
-        identification=ident, verification=verif, open_set=open_set,
-        rejection=rej, per_k=per_k, detection=detection,
-        figures=_figure_paths(figures_dir_rel, detection is not None),
+        identification=ident, verification=verif, per_k=per_k,
+        figures={n: "%s/%s.png" % (figures_dir_rel.rstrip("/"), n) for n in FIGURE_NAMES},
         notes=("Recognition thresholds are Euclidean distances in eigenface space "
-               "(accept / positive when distance <= threshold). Detection thresholds "
-               "are detector scores (face when score >= threshold). Curves are "
+               "(accept / positive when distance <= threshold). Curves are "
                "downsampled to <= %d points." % MAX_POINTS))
     if not return_raw:
         return metrics
-    raw = dict(ident=r_ident, verif=r_verif, rej=r_rej, open=r_open,
-               perk=r_perk, det=r_det)
-    return metrics, raw
+    return metrics, dict(verif=r_verif, perk=r_perk)

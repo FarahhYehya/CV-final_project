@@ -61,12 +61,6 @@ export function OperatingPointCard({ m, op, threshold, range, onThresholdChange 
         </div>
       )}
       {op && <OperatingTable op={op} nGenuine={v.n_genuine} nImpostor={v.n_impostor} />}
-      {m.detection && (
-        <p className="muted small">
-          Detector at score 0.5: detection rate {pct(m.detection.detection_rate_at_0_5)}, false positives{' '}
-          {pct(m.detection.false_positive_rate_at_0_5)} ({count(m.detection.n_positive)} faces / {count(m.detection.n_negative)} non-faces).
-        </p>
-      )}
     </Card>
   )
 }
