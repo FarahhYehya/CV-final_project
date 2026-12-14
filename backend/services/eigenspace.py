@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from pca_recognizer import EigenfaceRecognizer, pairwise_euclidean
+from pca_recognizer import EigenfaceRecognizer
 
 ERROR_EPSILON = 1e-12
 ERROR_DECIMALS = 4
@@ -60,25 +60,20 @@ class Eigenspace:
 
     def clamp_k(self, k: int | None) -> int:
         """Requested k limited to [1, n_components - skip]; None -> model k."""
-        if k is None:
-            return self.model_k
-        return int(min(max(int(k), 1), self.n_components - self.skip))
-
-    def _basis(self, k: int) -> np.ndarray:
-        """The k eigenfaces used for projection."""
-        return self._rec.eigenfaces_[:, self.skip:self.skip + k]
+        return self.model_k if k is None else self._rec.clamp_k(k)
 
     def project(self, face: np.ndarray, k: int) -> np.ndarray:
         """Face -> k projection weights."""
-        centered = np.asarray(face, np.float64).reshape(-1) - self._rec.mean_
-        return centered @ self._basis(k)
+        return self._rec.transform(face, k)[0]
+
+    def reconstruct_weights(self, weights: np.ndarray, k: int) -> np.ndarray:
+        """Projection weights -> the reconstructed face vector."""
+        return self._rec.reconstruct_weights(weights, k)
 
     def reconstruct(self, face: np.ndarray, k: int) -> np.ndarray:
         """Face -> its reconstruction from k eigenfaces."""
-        return self._rec.mean_ + self.project(face, k) @ self._basis(k).T
+        return self.reconstruct_weights(self.project(face, k), k)
 
-    def gallery_distances(self, face: np.ndarray, k: int) -> np.ndarray:
-        """Euclidean distance in k-dim face space to every gallery face."""
-        weights = self.project(face, k)[None, :]
-        gallery = self._rec.train_weights_[:, self.skip:self.skip + k]
-        return pairwise_euclidean(weights, gallery)[0]
+    def weight_distances(self, weights: np.ndarray, k: int) -> np.ndarray:
+        """Euclidean distance from projection weights to every gallery face."""
+        return self._rec.weight_distances(weights[None, :], k)[0]

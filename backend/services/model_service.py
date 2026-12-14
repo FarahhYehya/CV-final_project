@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 
 from core.cache import LockedCache
-from core.errors import NotFoundError
 from core.images import FACE_SHAPE, face_data_url
-from core.paths import normalize_subject, photo_key
+from core.paths import normalize_subject
+from pca_recognizer import k_for_variance
 from schemas import Eigenface, ModelInfo, Reconstruction, ReconstructionStep
 from services.dataset_service import DatasetService
 from services.eigenspace import Eigenspace, relative_error
@@ -22,11 +22,6 @@ DEFAULT_RECONSTRUCTION_KS = [1, 5, 10, 25, 50, 100, 200, 300, 499]
 def rounded(values: np.ndarray) -> list[float]:
     """Array -> list of floats rounded to RATIO_DECIMALS."""
     return [round(float(v), RATIO_DECIMALS) for v in values]
-
-
-def k_for_variance(cumulative: np.ndarray) -> dict[str, int]:
-    """Smallest k reaching each variance level, keyed by the level as string."""
-    return {str(level): int(np.searchsorted(cumulative, level) + 1) for level in VARIANCE_LEVELS}
 
 
 class ModelService:
@@ -59,17 +54,10 @@ class ModelService:
             n_train=len(labels), n_classes=len(np.unique(labels)), n_test=len(self._store.test_idx),
             face_shape=list(FACE_SHAPE),
             variance_at_k=round(float(cumulative[self._eigen.model_k - 1]), RATIO_DECIMALS),
-            k_for_variance=k_for_variance(cumulative), explained_variance=rounded(ratio),
+            k_for_variance={str(level): k_for_variance(ratio, level) for level in VARIANCE_LEVELS},
+            explained_variance=rounded(ratio),
             cumulative_variance=rounded(cumulative), mean_face=face_data_url(self._eigen.mean_face),
             eigenfaces=self._eigenfaces(ratio))
-
-    def _stored_index(self, subject: str, index: int) -> int:
-        """Stored crop row; 404 if the photo or its crop is missing."""
-        stored = self._store.stored_index(subject, index)
-        if stored is not None:
-            return stored
-        self._dataset.photo_file(subject, index)
-        raise NotFoundError(f"No stored face crop for {photo_key(subject, index)}")
 
     def _step(self, face: np.ndarray, k: int) -> ReconstructionStep:
         """Reconstruction of `face` with (clamped) k eigenfaces."""
@@ -80,8 +68,8 @@ class ModelService:
 
     def reconstruct_series(self, subject: str, index: int, ks: list[int]) -> Reconstruction:
         """Reconstructions of a stored crop for every k in ks."""
-        stored = self._stored_index(subject, index)
-        face = self._store.faces[stored].astype(np.float64).reshape(-1)
+        stored = self._dataset.require_stored(subject, index)
+        face = self._store.faces[stored]
         return Reconstruction(
             subject=normalize_subject(subject), index=index, dataset_index=stored,
             in_training_set=stored in self._store.train_set,

@@ -101,9 +101,6 @@ function buildForm(input, extra) {
  * Each resolves to the response type named in its comment (see ./types.js).
  */
 export const api = {
-  /** @returns {Promise<import('./types').Health>} */
-  health: (signal) => request('/api/health', { signal }),
-
   /** @returns {Promise<import('./types').SubjectList>} */
   subjects: (signal) => request('/api/dataset/subjects', { signal }),
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -31,12 +32,13 @@ def project_relative(path: Path, root: Path) -> str:
         return str(path)
 
 
-def read_json(path: Path) -> dict[str, Any] | None:
-    """Parsed JSON file, or None if it does not exist."""
-    if not path.is_file():
+def read_json(path: Path) -> tuple[dict[str, Any], float] | None:
+    """(parsed JSON, modification time) of a file, or None if it does not exist."""
+    try:
+        with path.open(encoding="utf-8") as fh:
+            return json.load(fh), os.fstat(fh.fileno()).st_mtime
+    except FileNotFoundError:
         return None
-    with path.open(encoding="utf-8") as fh:
-        return json.load(fh)
 
 
 class PerformanceService:
@@ -51,33 +53,35 @@ class PerformanceService:
         """True when metrics.json exists."""
         return self._settings.metrics_path.is_file()
 
-    def _load_metrics(self) -> dict[str, Any]:
-        """metrics.json content; 503 when missing or unreadable."""
+    def _load_metrics(self) -> tuple[dict[str, Any], float]:
+        """(metrics.json content, its mtime); 503 when missing or unreadable."""
         try:
-            metrics = read_json(self._settings.metrics_path)
-        except (json.JSONDecodeError, OSError) as exc:
+            loaded = read_json(self._settings.metrics_path)
+        except (ValueError, OSError) as exc:
             raise ServiceUnavailableError(
                 f"metrics.json could not be read ({exc}) - run `python run_evaluation.py`") from exc
-        if metrics is None:
+        if loaded is None:
             raise ServiceUnavailableError(METRICS_MISSING)
-        return metrics
+        return loaded
 
     def report(self) -> Metrics:
         """Sanitized metrics plus the _meta block."""
-        metrics = sanitize_non_finite(self._load_metrics())
-        path = self._settings.metrics_path
-        meta = MetricsMeta(path=project_relative(path, self._settings.project_root),
-                           modified=path.stat().st_mtime, evaluation=self.job.snapshot())
-        return Metrics.model_validate({**metrics, "_meta": meta})
+        metrics, modified = self._load_metrics()
+        meta = MetricsMeta(path=project_relative(self._settings.metrics_path, self._settings.project_root),
+                           modified=modified, evaluation=self.job.snapshot())
+        return Metrics.model_validate({**sanitize_non_finite(metrics), "_meta": meta})
 
     def default_threshold(self) -> tuple[float | None, str]:
         """EER threshold from metrics.json, or (None, 'none') if unavailable."""
         try:
-            value = (read_json(self._settings.metrics_path) or {}).get("verification", {}).get("eer_threshold")
+            value = self._load_metrics()[0].get("verification", {}).get("eer_threshold")
             if value is not None:
                 return float(value), THRESHOLD_SOURCE_EER
-        except Exception as exc:  # noqa: BLE001 - a broken metrics file must not break recognition
-            logger.warning("Ignoring unreadable metrics for the default threshold: %s", exc)
+        except ServiceUnavailableError as exc:  # missing / broken metrics must not break recognition
+            if self.metrics_available():
+                logger.warning("Ignoring unreadable metrics for the default threshold: %s", exc)
+        except (AttributeError, TypeError, ValueError) as exc:
+            logger.warning("Ignoring malformed metrics for the default threshold: %s", exc)
         return None, THRESHOLD_SOURCE_NONE
 
     def start_evaluation(self) -> EvalRunResponse:
@@ -85,7 +89,8 @@ class PerformanceService:
         script = self._settings.eval_script
         if not script.is_file():
             raise ServiceUnavailableError(SCRIPT_MISSING)
-        task = partial(run_script, script, self._settings.project_root, self._settings.eval_timeout_s)
+        task = partial(run_script, script, self._settings.project_root, self._settings.eval_timeout_s,
+                       self._settings.metrics_path)
         started = self.job.start(task)
         message = "evaluation started" if started else "evaluation already running"
         return EvalRunResponse(**self.job.snapshot().model_dump(), started=started, message=message)

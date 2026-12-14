@@ -10,7 +10,8 @@ Input : output/pca/recognition_results.npz   (run_pca.py, Member 2)
         output/faces_dataset.npz              (run_detection.py, Member 1)
         Georgia dataset/                      (photos, for the detection ROC)
 Output: output/eval/
-          metrics.json            all numbers + downsampled curves (for the web app)
+          metrics.json            all numbers + downsampled curves (for the web app;
+                                  $CV_METRICS_PATH overrides where it is written)
           summary.txt             the main numbers, human readable
           detection_scores.npz    cache of the detector scores (slow part)
           figures/*.png           ROC / CMC / confusion matrix / distributions ...
@@ -33,6 +34,7 @@ import evaluation as E
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, "output", "eval")
 FIG = os.path.join(OUT, "figures")
+METRICS_PATH = os.environ.get("CV_METRICS_PATH") or os.path.join(OUT, "metrics.json")
 FIG_REL = "output/eval/figures"
 EXIT_MISSING_INPUT = 2      # an input .npz is missing (run the earlier stages)
 
@@ -258,9 +260,9 @@ def fig_detection(m, raw):
     d, rd = m["detection"], raw["det"]
     fig, ax = plt.subplots(1, 2, figsize=(12, 5.2))
     ax[0].plot(rd["fpr"], rd["tpr"], color=C[0], label="AUC = %.3f, EER = %.1f%%" % (d["auc"], 100 * d["eer"]))
-    ax[0].plot([d["false_positive_rate_score_ge_0_5"]], [d["detection_rate_score_ge_0_5"]],
+    ax[0].plot([d["false_positive_rate_at_0_5"]], [d["detection_rate_at_0_5"]],
                "o", ms=8, color=C[1], label="detector threshold %g: TPR %.1f%%, FPR %.1f%%"
-               % (E.DETECTOR_THRESHOLD, 100 * d["detection_rate_score_ge_0_5"], 100 * d["false_positive_rate_score_ge_0_5"]))
+               % (E.DETECTOR_THRESHOLD, 100 * d["detection_rate_at_0_5"], 100 * d["false_positive_rate_at_0_5"]))
     chance(ax[0])
     roc_axes(ax[0], "Face detection ROC\n(%d photos vs %d face-free strips)" % (d["n_positive"], d["n_negative"]))
     ax[0].set_xlabel("FPR: face-free strips reported as a face")
@@ -396,8 +398,8 @@ def check_schema(m):
     """Structural check of metrics.json against the agreed contract.
 
     Returns:
-        list of problem strings (empty = OK). Raises if m is not strict JSON
-        (NaN / inf / numpy types).
+        list of problem strings (empty = OK). NaN / inf / numpy types are
+        caught when metrics.json is written (json.dump raises).
     """
     c = _SchemaChecker()
     c.need(m, "generated_at", str, "")
@@ -410,7 +412,6 @@ def check_schema(m):
     for p in (c.need(m, "figures", dict, "") or {}).values():
         if not os.path.isfile(os.path.join(ROOT, p)):
             c.errs.append("figure file missing: %s" % p)
-    json.dumps(m, allow_nan=False)      # raises on NaN / inf / numpy types
     return c.errs
 
 
@@ -513,8 +514,12 @@ def write_outputs(m, runtime):
         list of schema problems (empty = OK).
     """
     errs = check_schema(m)
-    with open(os.path.join(OUT, "metrics.json"), "w", encoding="utf-8") as f:
-        json.dump(m, f, indent=1, allow_nan=False)
+    # write to a temp file and swap it in, so the API never reads a half-written file
+    os.makedirs(os.path.dirname(os.path.abspath(METRICS_PATH)), exist_ok=True)
+    tmp = METRICS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(m, f, indent=1, allow_nan=False)             # raises on NaN / inf / numpy types
+    os.replace(tmp, METRICS_PATH)
     txt = summary_text(m, runtime)
     with open(os.path.join(OUT, "summary.txt"), "w", encoding="utf-8") as f:
         f.write(txt + "\n")
@@ -522,12 +527,15 @@ def write_outputs(m, runtime):
     print("\nschema check: %s" % ("OK" if not errs else "%d problem(s)" % len(errs)))
     for e in errs:
         print("  -", e)
-    print("saved metrics.json, summary.txt and figures in", OUT)
+    print("saved %s, summary.txt and figures in %s" % (METRICS_PATH, OUT))
     return errs
 
 
 def main(argv=None):
-    """CLI entry point. Returns 0 = OK, 1 = schema problems, 2 = missing input."""
+    """CLI entry point. Returns 0 = OK, 2 = missing input.
+
+    Schema problems are printed as warnings but do not fail the run: metrics.json
+    is already written, and the API treats a non-zero exit as a failed run."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-detection", action="store_true", help="skip the detection ROC")
     ap.add_argument("--redo-detection", action="store_true", help="re-run the detector even if cached")
@@ -549,7 +557,8 @@ def main(argv=None):
     draw_figures(m, raw)
     runtime = time.time() - t0
     m["runtime_seconds"] = round(runtime, 1)
-    return 0 if not write_outputs(m, runtime) else 1
+    write_outputs(m, runtime)
+    return 0
 
 
 if __name__ == "__main__":

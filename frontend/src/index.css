@@ -160,23 +160,6 @@ img.pixelated {
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  white-space: nowrap;
-}
-.logo {
-  font-size: 1.6rem;
-  color: var(--accent);
-}
-.brand-title {
-  font-weight: 700;
-}
-.brand-sub {
-  font-size: 0.75rem;
-  color: var(--text-2);
-}
 .nav {
   display: flex;
   gap: 0.2rem;
@@ -1012,9 +995,6 @@ input[type='range'] {
   }
   .images {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .brand-sub {
-    display: none;
   }
 }
 @media (max-width: 520px) {

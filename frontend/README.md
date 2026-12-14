@@ -7,7 +7,7 @@ React 19 + Vite single-page app in plain JavaScript (`.js` / `.jsx`, types docum
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Vite dev server on http://127.0.0.1:5173 (proxies `/api` and `/static` to the backend) |
+| `npm run dev` | Vite dev server on http://127.0.0.1:5173 (proxies `/api` to the backend) |
 | `npm run build` | Production build to `dist/` |
 | `npm run lint` | oxlint (React and oxc rules, see `.oxlintrc.json`) |
 | `npm test` | Vitest unit tests for the pure helpers in `src/lib` |

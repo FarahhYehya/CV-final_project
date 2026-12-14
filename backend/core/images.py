@@ -10,10 +10,10 @@ import numpy as np
 from PIL import Image
 
 from core.errors import InputError
+from detector import FACE_SIZE, to_uint8
 
-FACE_SHAPE = (100, 100)
+FACE_SHAPE = FACE_SIZE
 MAX_DISPLAY_SIDE = 960
-JPEG_QUALITY = 85
 PNG_DATA_URL_PREFIX = "data:image/png;base64,"
 
 
@@ -59,7 +59,7 @@ def encode_png(img: np.ndarray) -> bytes:
     return _encode(img, ".png")
 
 
-def encode_jpeg(img: np.ndarray, quality: int = JPEG_QUALITY) -> bytes:
+def encode_jpeg(img: np.ndarray, quality: int) -> bytes:
     """RGB/gray array -> JPEG bytes."""
     return _encode(img, ".jpg", [cv2.IMWRITE_JPEG_QUALITY, quality])
 
@@ -105,8 +105,7 @@ def ensure_rgb(img: np.ndarray) -> np.ndarray:
 
 def face_vector_to_uint8(vector: np.ndarray) -> np.ndarray:
     """Float face (100x100 or 10000 values) -> min-max scaled uint8 100x100."""
-    face = np.asarray(vector, np.float32).reshape(FACE_SHAPE)
-    return cv2.normalize(face, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    return to_uint8(np.asarray(vector, np.float32).reshape(FACE_SHAPE))
 
 
 def face_data_url(vector: np.ndarray) -> str:

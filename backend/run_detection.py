@@ -14,7 +14,7 @@ run_detection.py  -  Member 1 driver script.
                                    paths (relative to the project folder,
                                    e.g. "Georgia dataset/s01/01.jpg"),
                                    boxes (N,4) x,y,w,h, methods
-                                   -> input for pca_recognizer.py (Member 2)
+                                   -> input for run_pca.py (Member 2)
      output/figures/*.png          pipeline stages, detections, crops,
                                    learned templates
 """

@@ -15,13 +15,12 @@ from services.container import ModelServices
 from services.dataset_service import DatasetService, InputImage
 from services.detection_service import DetectionService
 from services.model_service import ModelService
-from services.performance_service import PerformanceService
+from services.performance_service import THRESHOLD_SOURCE_NONE, PerformanceService
 from services.recognition_service import RecognitionService, RecognizeOptions
 
 DEFAULT_TOP_K = 5
 MAX_TOP_K = 50
 THRESHOLD_SOURCE_REQUEST = "request"
-THRESHOLD_SOURCE_NONE = "none"
 
 
 def get_settings(request: Request) -> Settings:
@@ -38,7 +37,7 @@ def get_models(request: Request) -> ModelServices:
     """Loaded model services, or 503 with the load error."""
     models = request.app.state.models
     if models is None:
-        raise ServiceUnavailableError(f"Models not loaded: {request.app.state.load_error or 'starting'}")
+        raise ServiceUnavailableError(f"Models not loaded: {request.app.state.load_error}")
     return models
 
 

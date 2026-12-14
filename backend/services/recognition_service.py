@@ -99,17 +99,17 @@ class RecognitionService:
                   source: SourceInfo) -> RecognitionFields:
         """Rank the persons, decide unknown, and build the reconstruction."""
         started = time.perf_counter()
-        hits = rank_classes(self._eigen.gallery_distances(face, k), self._eigen.train_labels)
+        weights = self._eigen.project(face, k)
+        hits = rank_classes(self._eigen.weight_distances(weights, k), self._eigen.train_labels)
         matches = [self._match(rank, hit, options.threshold)
                    for rank, hit in enumerate(hits[:options.top_k], start=1)]
         unknown = not is_accepted(hits[0].distance, options.threshold)
-        reconstruction = self._eigen.reconstruct(face, k)
-        weights = self._eigen.project(face, k)[:N_WEIGHTS_SHOWN]
+        reconstruction = self._eigen.reconstruct_weights(weights, k)
         return RecognitionFields(
             k=k, threshold=options.threshold, threshold_source=options.threshold_source,
             predicted_label=hits[0].label, predicted_subject=matches[0].subject,
             distance=round(hits[0].distance, DISTANCE_DECIMALS), unknown=unknown,
-            top_matches=matches, weights=[round(float(w), DISTANCE_DECIMALS) for w in weights],
+            top_matches=matches, weights=[round(float(w), DISTANCE_DECIMALS) for w in weights[:N_WEIGHTS_SHOWN]],
             reconstruction=face_data_url(reconstruction),
             reconstruction_error=relative_error(reconstruction, face),
             recognition_ms=elapsed_ms(started),

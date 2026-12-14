@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useTheme } from '../hooks/useTheme'
-import { HealthIndicator } from './HealthIndicator'
 
 const NAV = [
   { to: '/dataset', label: 'Dataset' },
@@ -11,7 +10,7 @@ const NAV = [
   { to: '/performance', label: 'Performance & ROC' },
 ]
 
-/** Header: brand, page navigation (collapsible on phones), backend status and theme toggle. */
+/** Header: page navigation (collapsible on phones) and theme toggle. */
 export function TopBar() {
   const [theme, toggleTheme] = useTheme()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -19,15 +18,6 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <div className="brand">
-        <span className="logo" aria-hidden>
-          {'◉'}
-        </span>
-        <div>
-          <div className="brand-title">Eigenface Studio</div>
-          <div className="brand-sub">CV Final Project - Georgia Tech faces</div>
-        </div>
-      </div>
       <button
         type="button"
         className="menu-btn"
@@ -52,7 +42,6 @@ export function TopBar() {
         ))}
       </nav>
       <div className="top-actions">
-        <HealthIndicator />
         <button type="button" className="btn btn-ghost icon-btn" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
           {theme === 'dark' ? '☀' : '☾'}
         </button>

@@ -1,7 +1,7 @@
 """Backend settings: every path, limit and CORS origin in one place.
 
 Environment overrides:
-    CV_METRICS_PATH   alternative metrics.json
+    CV_METRICS_PATH   alternative metrics.json (read by the API, written by run_evaluation.py)
     CV_CORS_ORIGINS   comma separated list of allowed origins
     CV_MAX_UPLOAD_MB  upload size limit in megabytes (default 10)
 """
@@ -29,7 +29,6 @@ class Settings:
 
     project_root: Path = PROJECT_ROOT
     dataset_dir: Path = PROJECT_ROOT / "Georgia dataset"
-    output_dir: Path = OUTPUT_DIR
     faces_npz: Path = OUTPUT_DIR / "faces_dataset.npz"
     model_npz: Path = OUTPUT_DIR / "pca" / "eigenface_model.npz"
     split_npz: Path = OUTPUT_DIR / "pca" / "split.npz"
@@ -38,11 +37,6 @@ class Settings:
     eval_timeout_s: int = EVALUATION_TIMEOUT_S
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_MB * MEGABYTE
     cors_origins: list[str] = field(default_factory=list)
-
-    @property
-    def max_upload_mb(self) -> int:
-        """Upload limit in whole megabytes (for error messages)."""
-        return self.max_upload_bytes // MEGABYTE
 
 
 def _split_origins(text: str) -> list[str]:

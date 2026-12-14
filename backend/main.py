@@ -44,9 +44,9 @@ def configure_logging() -> None:
 
 async def load_models(app: FastAPI) -> None:
     """Load the models in the thread pool; keep the reason if it fails."""
-    app.state.models, app.state.load_error = None, None
     try:
         app.state.models = await run_in_threadpool(load_model_services, app.state.settings)
+        app.state.load_error = None
     except Exception as exc:  # keep serving /api/health with the reason
         app.state.load_error = f"{type(exc).__name__}: {exc}"
         logger.exception("Model loading failed")
@@ -74,7 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title=API_TITLE, version=API_VERSION, lifespan=lifespan)
     app.state.settings = settings
     app.state.performance = PerformanceService(settings, EvaluationJob())
-    app.state.models, app.state.load_error = None, "starting"
+    app.state.models, app.state.load_error = None, "the app has not finished starting"
     register_error_handlers(app)
     add_middleware(app, settings)
     for router in ROUTERS:

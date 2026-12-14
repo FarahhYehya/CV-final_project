@@ -29,9 +29,8 @@ and is dropped: N training images give (at most) N - 1 eigenfaces
 Conventions
 -----------
 * Distances are Euclidean, in eigenface-weight space.
-* With a threshold, a face is ACCEPTED when distance <= threshold and
-  REJECTED (label UNKNOWN = -1) when distance > threshold. evaluation.py uses
-  the same "accept if distance <= t" rule.
+* A face is ACCEPTED when distance <= threshold (evaluation.py and the API
+  apply the threshold themselves).
 """
 
 import os
@@ -39,7 +38,6 @@ import warnings
 
 import numpy as np
 
-UNKNOWN = -1                 # label given by predict() to rejected faces
 REL_EIG_TOL = 1e-10          # eigenvalues below REL_EIG_TOL * largest count as 0
 EIGENFACES_SAVE_DTYPE = np.float32   # halves the model file; error ~1e-7
 NO_N_COMPONENTS = -1         # how n_components=None is stored in the .npz
@@ -93,6 +91,11 @@ def train_test_split_per_class(labels, n_train=10, seed=0):
                       "sample: %s" % (len(small), n_train, small[:10]), UserWarning,
                       stacklevel=2)
     return np.sort(np.concatenate(tr)), np.sort(np.concatenate(te))
+
+
+def k_for_variance(explained_variance_ratio, level):
+    """Smallest k whose first k components explain >= `level` of the variance."""
+    return int(np.searchsorted(np.cumsum(explained_variance_ratio), level) + 1)
 
 
 def pairwise_euclidean(P, Q):
@@ -186,8 +189,6 @@ class EigenfaceRecognizer:
         keep = lam > lam[0] * REL_EIG_TOL
         keep[N - 1:] = False                                 # never more than N - 1
         lam, V = lam[keep], V[:, keep]
-        if lam.size == 0:
-            raise ValueError("training faces have no variance: 0 eigenfaces")
 
         # 5. back to image space: U = A^T V. |A^T v|^2 = v^T L v = lambda, so the
         #    columns have length sqrt(lambda), not 1 -> normalise to unit length
@@ -198,19 +199,23 @@ class EigenfaceRecognizer:
         self.eigenfaces_ = U
         self.explained_variance_ratio_ = lam / lam.sum()
         self.train_labels_ = y
+        self.classes_ = np.unique(y)
         self.train_weights_ = A @ U                          # N x r, all components
         self.set_k(self.n_components)
         return self
 
-    def set_k(self, k=None, variance=None):
+    def clamp_k(self, k):
+        """k limited to [1, r - skip]  (r = number of eigenfaces)."""
+        return int(min(max(int(k), 1), len(self.eigenvalues_) - self.skip))
+
+    def set_k(self, k=None):
         """Change how many eigenfaces are used, without re-fitting.
 
         Args:
-            k: number of eigenfaces; clipped to [1, r - skip]. None -> choose by
-               variance: the smallest k such that components skip .. skip+k-1
-               explain >= `variance` of the TOTAL variance (if that is not
-               reachable after skipping, all r - skip components are used).
-            variance: fraction for the variance rule; None -> self.variance.
+            k: number of eigenfaces; clipped to [1, r - skip]. None -> the
+               smallest k such that components skip .. skip+k-1 explain
+               >= self.variance of the TOTAL variance (if that is not reachable
+               after skipping, all r - skip components are used).
         Returns:
             self.
         Raises:
@@ -221,81 +226,83 @@ class EigenfaceRecognizer:
             raise ValueError("skip=%r is invalid: it must satisfy 0 <= skip < %d "
                              "(the number of eigenfaces of this fit)" % (self.skip, r))
         if k is None:
-            v = self.variance if variance is None else variance
-            cum = np.cumsum(self.explained_variance_ratio_[self.skip:])
-            k = int(np.searchsorted(cum, v) + 1)
-        self.k_ = int(min(max(k, 1), r - self.skip))
+            k = k_for_variance(self.explained_variance_ratio_[self.skip:], self.variance)
+        self.k_ = self.clamp_k(k)
         return self
+
+    # Every method below takes an optional k: None -> self.k_. A k given here
+    # is used as is (call clamp_k first); the model itself is not changed.
+    def basis(self, k=None):
+        """The eigenfaces in use: columns skip .. skip + k  (D x k)."""
+        k = self.k_ if k is None else k
+        return self.eigenfaces_[:, self.skip:self.skip + k]
 
     @property
     def components_(self):
-        """The eigenfaces in use: columns skip .. skip + k  (D x k)."""
-        return self.eigenfaces_[:, self.skip:self.skip + self.k_]
+        """The eigenfaces in use with the model k  (D x k_)."""
+        return self.basis()
 
-    def _train_w(self):
+    def train_weights(self, k=None):
         """Training-face weights on the eigenfaces in use  (N x k)."""
-        return self.train_weights_[:, self.skip:self.skip + self.k_]
+        k = self.k_ if k is None else k
+        return self.train_weights_[:, self.skip:self.skip + k]
 
     # ----------------------------------------------------------- projection
-    def transform(self, X):
+    def transform(self, X, k=None):
         """Face(s) -> weights in eigenface space:  w = (x - mu) U_k.
 
         Args:
             X: (n, H, W), (n, D), one (H, W) image or one (D,) vector.
+            k: number of eigenfaces (None -> self.k_).
         Returns:
             (n, k) weights. U_k has orthonormal columns, so this is the
             orthogonal projection onto the eigenface subspace.
         """
-        return (flatten(X, self.mean_.size) - self.mean_) @ self.components_
+        return (flatten(X, self.mean_.size) - self.mean_) @ self.basis(k)
 
-    def reconstruct(self, X):
+    def reconstruct_weights(self, W, k=None):
+        """Weights (n, k) from transform -> faces mu + w U_k^T, shape (n, D)."""
+        return self.mean_ + W @ self.basis(k).T
+
+    def reconstruct(self, X, k=None):
         """Face(s) -> approximation mu + w U_k^T, shape (n, D)."""
-        return self.mean_ + self.transform(X) @ self.components_.T
+        return self.reconstruct_weights(self.transform(X, k), k)
 
     # --------------------------------------------------------- recognition
-    def distances(self, X):
+    def weight_distances(self, W, k=None):
+        """Distance from weights (n, k) to every training face -> (n, n_train)."""
+        return pairwise_euclidean(W, self.train_weights(k))
+
+    def distances(self, X, k=None):
         """Euclidean distance from every face in X to every training face in
         eigenface space -> (n_test, n_train). Raw scores for the ROC (Member 3)."""
-        return pairwise_euclidean(self.transform(X), self._train_w())
+        return self.weight_distances(self.transform(X, k), k)
 
-    def class_distances(self, X):
+    def class_distances(self, X=None, Dm=None):
         """Distance from every face in X to the closest training face of every
-        person -> (n_test, n_classes), columns ordered as self.classes_."""
-        Dm = self.distances(X)
+        person -> (n_test, n_classes), columns ordered as self.classes_.
+        Pass Dm = self.distances(X) instead of X if it is already computed."""
+        if Dm is None:
+            Dm = self.distances(X)
         out = np.empty((Dm.shape[0], len(self.classes_)))
         for j, c in enumerate(self.classes_):
             out[:, j] = Dm[:, self.train_labels_ == c].min(axis=1)
         return out
 
-    @property
-    def classes_(self):
-        """Sorted unique training labels  (n_classes,)."""
-        return np.unique(self.train_labels_)
+    def predict_from_distances(self, Dm):
+        """(n, n_train) distance matrix -> (pred, dist, nn), all (n,)."""
+        nn = Dm.argmin(axis=1)
+        return self.train_labels_[nn], Dm[np.arange(len(nn)), nn], nn
 
-    def predict(self, X, threshold=None):
+    def predict(self, X):
         """Nearest-neighbour label for every face in X, and its distance.
 
         Args:
             X: face(s), any shape accepted by transform.
-            threshold: optional distance threshold. A face with
-                distance > threshold is rejected and gets label UNKNOWN (-1);
-                distance == threshold is still accepted.
         Returns:
-            (pred, dist), both (n,). Without threshold pred has the dtype of
-            the training labels. With threshold it is int64 for integer/bool
-            labels and object (labels plus the int -1) for any other labels,
-            so -1 is never overflowed (unsigned) or truncated (strings).
+            (pred, dist), both (n,); pred has the dtype of the training labels.
         """
-        Dm = self.distances(X)
-        nn = Dm.argmin(axis=1)
-        dist = Dm[np.arange(len(nn)), nn]
-        pred = self.train_labels_[nn].copy()
-        if threshold is not None:
-            int_like = (np.issubdtype(pred.dtype, np.integer)
-                        or pred.dtype == np.bool_)
-            pred = pred.astype(np.int64 if int_like else object)
-            pred[dist > threshold] = UNKNOWN
-        return pred, dist
+        return self.predict_from_distances(self.distances(X))[:2]
 
     def score(self, X, y):
         """Rank-1 recognition accuracy on (X, y), a float in [0, 1]."""
@@ -335,6 +342,7 @@ class EigenfaceRecognizer:
             rec.eigenfaces_ = d["eigenfaces"].astype(np.float64)
             rec.train_weights_ = d["train_weights"]
             rec.train_labels_ = d["train_labels"]
+        rec.classes_ = np.unique(rec.train_labels_)
         rec.explained_variance_ratio_ = rec.eigenvalues_ / rec.eigenvalues_.sum()
         rec.k_ = k
         return rec

@@ -34,8 +34,9 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+from detector import FACE_SIZE as SHAPE
 from pca_recognizer import (EigenfaceRecognizer, train_test_split_per_class,
-                            pairwise_euclidean)
+                            pairwise_euclidean, k_for_variance)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "output", "faces_dataset.npz")
@@ -48,10 +49,9 @@ K_MAX = 200           # largest k tried when choosing k
 VAL_SPLITS = 5        # random train/validation splits used to choose k
 VAL_N_TRAIN = 7       # inner-training photos per person in a validation split
 VAL_SEED0 = 100       # validation split s uses seed VAL_SEED0 + s
-N_RANDOM_SPLITS = 10  # train/test splits (seeds 0..9) for the stability number
+N_RANDOM_SPLITS = 10  # train/test splits (seeds SEED..SEED+9) for the stability number
 SKIPS = (0, 1, 2, 3)  # "drop the first s eigenfaces" comparison
 VAR_LEVELS = (0.90, 0.95, 0.99)   # variance fractions reported in the summary
-SHAPE = (100, 100)    # face crop size (from detector.py)
 
 N_EIGENFACES_SHOWN = 15
 RECON_KS = (5, 10, 25, 50, 100, 200, 499)
@@ -82,11 +82,6 @@ def find_duplicates(X):
     return dup
 
 
-def k_for_variance(cum, v):
-    """Smallest k whose cumulative explained variance `cum` reaches v."""
-    return int(np.searchsorted(cum, v) + 1)
-
-
 def accuracy_vs_k(rec, X, y, ks):
     """Rank-1 accuracy of the fitted `rec` on (X, y) for every k in ks.
 
@@ -99,7 +94,7 @@ def accuracy_vs_k(rec, X, y, ks):
     Returns:
         (len(ks),) accuracies.
     """
-    W_all = (X.reshape(len(X), -1).astype(np.float64) - rec.mean_) @ rec.eigenfaces_
+    W_all = rec.transform(X, k=len(rec.eigenvalues_))     # all eigenfaces (skip = 0)
     T_all = rec.train_weights_
     acc = []
     for k in ks:
@@ -167,7 +162,7 @@ def fig_variance(rec, k_sel, path):
     ax[0].set_title("eigenvalue spectrum (%d non-zero)" % len(r)); ax[0].grid(alpha=.3)
     ax[1].plot(ks, 100 * cum, lw=1.8)
     for v, c in zip(VAR_LEVELS, ("tab:orange", "tab:red", "tab:purple")):
-        k = k_for_variance(cum, v)
+        k = k_for_variance(r, v)
         ax[1].axhline(100 * v, color=c, ls=":", lw=1)
         ax[1].plot(k, 100 * cum[k - 1], "o", color=c, label="%d%% at k = %d" % (100 * v, k))
     ax[1].axvline(k_sel, color="k", ls="--", lw=1,
@@ -210,7 +205,7 @@ def fig_accuracy(ks, val_mean, val_std, test_acc, k_sel, path):
 
 def fig_projection(rec, X, y, path, people=PROJ_PEOPLE):
     """Faces of the first `people` persons on eigenfaces 1 and 2."""
-    W = (X.reshape(len(X), -1).astype(np.float64) - rec.mean_) @ rec.eigenfaces_[:, :2]
+    W = rec.transform(X, k=2)
     fig, ax = plt.subplots(figsize=(7, 6))
     cmap = plt.get_cmap("tab10")
     for i, c in enumerate(np.unique(y)[:people]):
@@ -263,23 +258,24 @@ def load_without_duplicates():
 
 def evaluate_test(rec, Xte, yte):
     """Predictions, distances and accuracy-vs-k of `rec` on the test set."""
-    pred, nn_dist = rec.predict(Xte)
     Dm = rec.distances(Xte)
+    pred, nn_dist, nn = rec.predict_from_distances(Dm)
     ks_all = np.arange(1, len(rec.eigenvalues_) + 1)
-    return dict(pred=pred, nn_dist=nn_dist, Dm=Dm, nn=Dm.argmin(1),
+    return dict(pred=pred, nn_dist=nn_dist, Dm=Dm, nn=nn,
                 acc=float(np.mean(pred == yte)),
                 ks_all=ks_all, test_acc_all=accuracy_vs_k(rec, Xte, yte, ks_all))
 
 
-def random_split_stability(X, y):
+def random_split_stability(X, y, main_acc, main_k):
     """Repeat the full protocol (choose k on validation splits of the training
-    set, fit, test once) for seeds 0..N_RANDOM_SPLITS-1.
+    set, fit, test once) for seeds SEED..SEED+N_RANDOM_SPLITS-1. The main
+    split (seed SEED) was already run, so its accuracy and k are passed in.
 
     Returns:
         (accs, ks): test accuracy and chosen k of every split.
     """
-    accs, ks = [], []
-    for s in range(N_RANDOM_SPLITS):
+    accs, ks = [main_acc], [main_k]
+    for s in range(SEED + 1, SEED + N_RANDOM_SPLITS):
         tr, te = train_test_split_per_class(y, n_train=N_TRAIN, seed=s)
         k = select_k(X[tr], y[tr])[0]
         accs.append(EigenfaceRecognizer(n_components=k).fit(X[tr], y[tr]).score(X[te], y[te]))
@@ -289,7 +285,7 @@ def random_split_stability(X, y):
 
 def save_arrays(data, tr, te, rec, ev, k_sel, ks, val_mean, val_std):
     """Write split.npz, eigenface_model.npz and recognition_results.npz."""
-    idx_all, y, Xte = data["idx_all"], data["y"], data["X"][te]
+    idx_all, y = data["idx_all"], data["y"]
     np.savez_compressed(os.path.join(OUT, "split.npz"),
                         train_idx=idx_all[tr], test_idx=idx_all[te],
                         removed_duplicates=np.array([b for _, b in data["dups"]], dtype=int))
@@ -300,7 +296,7 @@ def save_arrays(data, tr, te, rec, ev, k_sel, ks, val_mean, val_std):
         train_idx=idx_all[tr], test_idx=idx_all[te],          # into faces_dataset.npz
         train_labels=y[tr], test_labels=y[te],
         distances=ev["Dm"].astype(np.float32),                # (n_test, n_train)
-        class_distances=rec.class_distances(Xte).astype(np.float32),  # (n_test, n_people)
+        class_distances=rec.class_distances(Dm=ev["Dm"]).astype(np.float32),  # (n_test, n_people)
         classes=rec.classes_,
         pred=ev["pred"], nn_dist=ev["nn_dist"], nn_index=ev["nn"],
         ks=ev["ks_all"], test_acc_vs_k=ev["test_acc_all"],
@@ -334,7 +330,7 @@ def summary_lines(data, tr, te, rec, ev, k_sel, val_mean, seed_acc, seed_k, skip
     yte, pred, nn_dist = y[te], ev["pred"], ev["nn_dist"]
     ok = pred == yte
     acc_all, ks_all = ev["test_acc_all"], ev["ks_all"]
-    k95 = k_for_variance(cum, 0.95)
+    k95 = k_for_variance(rec.explained_variance_ratio_, 0.95)
     return [
         "PCA / Eigenfaces recognition - summary",
         "======================================",
@@ -344,7 +340,7 @@ def summary_lines(data, tr, te, rec, ev, k_sel, val_mean, seed_acc, seed_k, skip
         % (len(tr), len(te), N_TRAIN, SEED),
         "L = A A^T               : %d x %d  ->  %d non-zero eigenvalues"
         % (len(tr), len(tr), len(rec.eigenvalues_)),
-        "k for 90/95/99%% var     : %d / %d / %d" % tuple(k_for_variance(cum, v) for v in VAR_LEVELS),
+        "k for 90/95/99%% var     : %d / %d / %d" % tuple(k_for_variance(rec.explained_variance_ratio_, v) for v in VAR_LEVELS),
         "chosen k (validation)   : %d  (%.1f%% of variance, val. acc %.1f%%)"
         % (k_sel, 100 * cum[k_sel - 1], 100 * val_mean.max()),
         "TEST ACCURACY (rank-1)  : %.1f%%  (%d / %d)" % (100 * ev["acc"], ok.sum(), len(yte)),
@@ -387,7 +383,7 @@ def main():
           % (k_sel, 100 * ev["acc"], (ev["pred"] == yte).sum(), len(yte)))
 
     # 5. report-only extras: stability over random splits, skipping eigenfaces
-    seed_acc, seed_k = random_split_stability(X, y)
+    seed_acc, seed_k = random_split_stability(X, y, ev["acc"], k_sel)
     skip_acc = {s: EigenfaceRecognizer(n_components=k_sel, skip=s).fit(Xtr, ytr).score(Xte, yte)
                 for s in SKIPS}
 

@@ -19,9 +19,12 @@ LOG_TAIL_CHARS = 4000
 IDLE = EvalStatus(status="idle", started_at=None, finished_at=None, error=None, log_tail="")
 
 
-def run_script(script: Path, cwd: Path, timeout_s: int) -> str:
-    """Run a Python script in a subprocess; return the output tail or raise on failure."""
-    env = dict(os.environ, MPLBACKEND="Agg", PYTHONIOENCODING="utf-8")
+def run_script(script: Path, cwd: Path, timeout_s: int, metrics_path: Path) -> str:
+    """Run a Python script in a subprocess; return the output tail or raise on failure.
+
+    CV_METRICS_PATH tells run_evaluation.py where to write metrics.json, so the
+    API always serves the file the run just wrote."""
+    env = dict(os.environ, MPLBACKEND="Agg", PYTHONIOENCODING="utf-8", CV_METRICS_PATH=str(metrics_path))
     proc = subprocess.run([sys.executable, str(script)], check=False, cwd=cwd, capture_output=True,
                           text=True, timeout=timeout_s, env=env)
     tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-LOG_TAIL_CHARS:]
@@ -31,16 +34,15 @@ def run_script(script: Path, cwd: Path, timeout_s: int) -> str:
 
 
 class EvaluationJob:
-    """At most one evaluation at a time; status snapshots are immutable models."""
+    """At most one evaluation at a time; the status is replaced, never mutated."""
 
     def __init__(self) -> None:
         """Start idle."""
         self._lock = threading.Lock()
         self._status = IDLE
-        self._thread: threading.Thread | None = None
 
     def snapshot(self) -> EvalStatus:
-        """Current status (an immutable copy)."""
+        """Current status (callers must not modify it)."""
         with self._lock:
             return self._status
 
@@ -51,16 +53,9 @@ class EvaluationJob:
                 return False
             self._status = EvalStatus(status="running", started_at=utc_now_iso(),
                                       finished_at=None, error=None, log_tail="")
-            self._thread = threading.Thread(target=self._run, args=(task,), name="evaluation", daemon=True)
-            self._thread.start()
+            threading.Thread(target=self._run, args=(task,), name="evaluation", daemon=True).start()
         logger.info("Evaluation job started")
         return True
-
-    def wait(self, timeout: float | None = None) -> None:
-        """Block until the current run (if any) finishes."""
-        thread = self._thread
-        if thread is not None:
-            thread.join(timeout)
 
     def _run(self, task: Callable[[], str]) -> None:
         """Thread body: run the task and record the outcome."""

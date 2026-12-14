@@ -42,8 +42,8 @@ class FaceStore:
         return next((label for label, name in self.label_to_subject.items() if name == subject), None)
 
     def subject_of_label(self, label: int) -> str:
-        """Subject folder of a class label (fallback: 's%02d' % (label + 1))."""
-        return self.label_to_subject.get(label, f"s{label + 1:02d}")
+        """Subject folder of a class label (labels come from the training faces)."""
+        return self.label_to_subject[label]
 
 
 def _label_to_subject(labels: np.ndarray, names: tuple[str, ...], train_idx: np.ndarray) -> dict[int, str]:

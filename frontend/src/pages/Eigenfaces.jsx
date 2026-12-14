@@ -5,13 +5,12 @@ import { useAsync } from '../hooks/useAsync'
 import { useInitialPhoto } from '../hooks/useInitialPhoto'
 import { ModelOverview } from './eigenfaces/ModelOverview'
 import { ReconstructionCard } from './eigenfaces/ReconstructionCard'
-import { VarianceChart } from './eigenfaces/VarianceChart'
 
 const DEFAULT_PHOTO = { subject: 's03', index: 12 }
 const DEFAULT_K = 50
 const FALLBACK_MAX_K = 499
 
-/** The PCA model: mean face, eigenfaces, explained variance and interactive reconstruction. */
+/** The PCA model: mean face, eigenfaces and interactive reconstruction. */
 export default function Eigenfaces() {
   const initialPhoto = useInitialPhoto(DEFAULT_PHOTO)
   const info = useAsync(api.modelInfo)
@@ -30,7 +29,6 @@ export default function Eigenfaces() {
       {info.loading && <Spinner label="Loading model..." />}
       {info.error && <Alert kind="error">{info.error.message}</Alert>}
       {model && <ModelOverview info={model} />}
-      {model && <VarianceChart info={model} sliderK={k} />}
 
       <ReconstructionCard initialPhoto={initialPhoto} k={k} maxK={model?.n_components ?? FALLBACK_MAX_K} onKChange={setK} />
     </div>

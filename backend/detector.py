@@ -46,7 +46,7 @@ single place that turns other dtypes into uint8 (float 0..1 or 0..255,
 
 Main entry point
 ----------------
-    r = process_image(load_image("photo.jpg"))
+    r = process_image(load_image("photo.jpg"), FaceDetector())
     r["found"], r["face"] (100x100 float32), r["box"], r["annotated"], r["face_vis"]
 """
 
@@ -59,6 +59,8 @@ PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 DATASET_DIR = os.path.join(PROJECT_DIR, "Georgia dataset")
 DEFAULT_MODEL = os.path.join(PROJECT_DIR, "templates", "face_model.npz")
 FACE_SIZE = (100, 100)                    # (h, w) of the output crop
+MIN_SCORE = 0.5                           # FaceDetector default: below this score = no face
+SKIN_F = 4                                # skin mask computed at 1/SKIN_F size (speed)
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".jfif")
 TEMPLATE_PHOTOS = (1, 4, 7, 10, 13)       # photo numbers used to learn templates / Bayes skin
 
@@ -367,8 +369,6 @@ def hog_search(gray, templates, heights, peaks_per_scale=2):
         if Hs < (th + 1) * HOG_CELL or Ws < (tw + 1) * HOG_CELL:
             continue
         F = hog_cells(cv2.resize(gray, (Ws, Hs), interpolation=cv2.INTER_LINEAR))
-        if F.shape[0] < th or F.shape[1] < tw:
-            continue
         score = _ncc_map(F, Ts)
         for _ in range(peaks_per_scale):
             yy, xx = np.unravel_index(np.argmax(score), score.shape)
@@ -501,8 +501,8 @@ class FaceDetector:
     """
 
     def __init__(self, templates=None, mean_face=None, face_frac=(0.12, 0.95),
-                 n_scales=18, w_skin=0.2, w_int=0.2, tol=0.03, min_score=0.5,
-                 skin_f=4, model_path=DEFAULT_MODEL):
+                 n_scales=18, w_skin=0.2, w_int=0.2, tol=0.03, min_score=MIN_SCORE,
+                 skin_f=SKIN_F, model_path=DEFAULT_MODEL):
         if templates is None:
             d = np.load(model_path)
             templates, mean_face = d["hog"], d["template"]
@@ -681,9 +681,9 @@ def learn_templates(paths, iterations=3, min_eye=MIN_EYE_SCORE, k=HOG_GROUPS,
 def crop_face(img, box, size=FACE_SIZE):
     """Crop box (clipped to the image) -> grayscale -> resize to `size`
     (h, w) -> zero mean / unit std. Returns (h, w) float32."""
-    gray = to_gray(img)
-    x, y, w, h = clip_box(box, gray.shape[1], gray.shape[0])
-    face = cv2.resize(gray[y:y + h, x:x + w], size[::-1], interpolation=cv2.INTER_LINEAR)
+    x, y, w, h = clip_box(box, img.shape[1], img.shape[0])
+    gray = to_gray(img[y:y + h, x:x + w])                 # convert only the crop
+    face = cv2.resize(gray, size[::-1], interpolation=cv2.INTER_LINEAR)
     return standardize(face)
 
 
@@ -697,9 +697,8 @@ def to_uint8(face):
 def draw_box(img, box, color=(0, 255, 0), thickness=3):
     """New (H, W, 3) uint8 RGB copy of img (any dtype, colour or 2-D gray)
     with the box (x, y, w, h) drawn; the input is not modified."""
-    out = np.ascontiguousarray(as_uint8(img)).copy()
-    if out.ndim == 2:
-        out = cv2.cvtColor(out, cv2.COLOR_GRAY2RGB)
+    out = np.ascontiguousarray(as_uint8(img))
+    out = cv2.cvtColor(out, cv2.COLOR_GRAY2RGB) if out.ndim == 2 else out.copy()
     x, y, w, h = [int(v) for v in box]
     cv2.rectangle(out, (x, y), (x + w - 1, y + h - 1), color, thickness)
     return out
@@ -708,29 +707,23 @@ def draw_box(img, box, color=(0, 255, 0), thickness=3):
 # ---------------------------------------------------------------------------
 # Single entry point (frontend / pipeline)
 # ---------------------------------------------------------------------------
-_DEFAULT_DETECTOR = None
 MIN_FACE_PX = 20           # faces smaller than this (original pixels) = "no face";
                            # load-bearing for tiny inputs, which are enlarged and can score > 0.5
 MIN_WORK_SIDE = 200        # tiny photos are enlarged until their shorter side is this
 
 
-def default_detector():
-    """The shared FaceDetector with the stored templates (loaded once)."""
-    global _DEFAULT_DETECTOR
-    if _DEFAULT_DETECTOR is None:
-        _DEFAULT_DETECTOR = FaceDetector()
-    return _DEFAULT_DETECTOR
-
-
 def prepare_image(img):
     """Any input image -> contiguous uint8, (H, W) gray or (H, W, 3) RGB:
-    (H, W, 1) is squeezed, alpha is dropped, other dtypes go through
-    as_uint8."""
+    (H, W, 1) and gray + alpha (H, W, 2) keep the gray channel, alpha is
+    dropped from RGBA, other dtypes go through as_uint8.
+    Raises ValueError for any other shape."""
     img = np.asarray(img)
-    if img.ndim == 3 and img.shape[2] == 1:
+    if img.ndim == 3 and img.shape[2] in (1, 2):
         img = img[..., 0]
     if img.ndim == 3 and img.shape[2] == 4:
         img = img[..., :3]                               # drop alpha
+    if not (img.ndim == 2 or (img.ndim == 3 and img.shape[2] == 3)):
+        raise ValueError("unsupported image shape %s" % (img.shape,))
     return np.ascontiguousarray(as_uint8(img))   # OpenCV needs a normal memory layout
 
 
@@ -743,17 +736,16 @@ def work_scale(H, W, work_size=640):
 
 def _no_face_result(img, info):
     """process_image result for "no face": the plain image as RGB."""
-    rgb = img if img.ndim == 3 else np.repeat(img[..., None], 3, axis=2)  # also for 0-size
-    return dict(found=False, face=None, box=None, info=info,
-                annotated=rgb.copy(), face_vis=None)
+    rgb = img.copy() if img.ndim == 3 else np.repeat(img[..., None], 3, axis=2)  # also for 0-size
+    return dict(found=False, face=None, box=None, info=info, annotated=rgb, face_vis=None)
 
 
-def process_image(img, detector=None, work_size=640):
+def process_image(img, detector, work_size=640):
     """
     Detect + crop the face in ONE image (any size; RGB, RGBA or grayscale;
     uint8, 16-bit, bool or float - see as_uint8).
 
-        r = process_image(load_image(path))
+        r = process_image(load_image(path), FaceDetector())
         r["found"]      True if a face was found
         r["face"]       100x100 float32 normalised face -> recognizer
         r["box"]        (x, y, w, h) in the original image
@@ -769,7 +761,6 @@ def process_image(img, detector=None, work_size=640):
     are rejected. For 640 x 480 photos the scale is exactly 1, so the result
     equals detector.detect() on the photo.
     """
-    detector = detector or default_detector()
     img = prepare_image(img)
     H, W = img.shape[:2]
     if H == 0 or W == 0:
@@ -834,7 +825,7 @@ def resolve_dataset_path(stored, data_root=DATASET_DIR, project_root=PROJECT_DIR
     raise IOError("Dataset photo not found: %s (looked in %s)" % (stored, data_root))
 
 
-def process_dataset(root, detector=None, out_dir=None, verbose=True):
+def process_dataset(root, detector, out_dir=None, verbose=True):
     """
     Detect + crop every image of the dataset with process_image (the same
     code path as the frontend). Returns dict with faces (N, 100, 100)
@@ -843,7 +834,6 @@ def process_dataset(root, detector=None, out_dir=None, verbose=True):
     If out_dir is given, the crops are also saved as out_dir/sXX/NN.png.
     Raises RuntimeError if no face is found at all.
     """
-    detector = detector or default_detector()
     items = list_dataset(root)
     faces, labels, paths, boxes, methods, missed = [], [], [], [], [], []
     for i, (p, lab) in enumerate(items):

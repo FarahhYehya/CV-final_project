@@ -38,6 +38,7 @@ from schemas import (
 from services.face_store import FaceStore
 
 THUMBNAIL_JPEG_QUALITY = 82
+MAX_CACHED_THUMBNAILS = 2000    # any size 32..640 may be requested, so bound the cache
 MISSING_INPUT = "Provide an image file (field 'file') or a 'dataset_path' like 's05/03'"
 
 
@@ -71,17 +72,17 @@ class DatasetService:
         """Scan the dataset folder and set up the image caches."""
         self._dir = dataset_dir
         self._store = store
-        self._thumbnails: LockedCache[bytes] = LockedCache()
+        self._thumbnails: LockedCache[bytes] = LockedCache(MAX_CACHED_THUMBNAILS)
         self._face_pngs: LockedCache[bytes] = LockedCache()
         self._subjects = self._scan_subjects()
 
     # ------------------------------------------------------------ catalogue
     def _scan_subjects(self) -> list[SubjectBase]:
-        """One SubjectBase per 'sXX' folder, sorted by name."""
+        """One SubjectBase per 'sXX' folder with photos, sorted by name."""
         if not self._dir.is_dir():
             return []
         folders = sorted(p for p in self._dir.iterdir() if is_subject_dir(p))
-        return [self._summarize(folder) for folder in folders]
+        return [s for s in map(self._summarize, folders) if s.count]
 
     def _summarize(self, folder: Path) -> SubjectBase:
         """Counts, label and train share of one subject folder."""
@@ -106,7 +107,7 @@ class DatasetService:
 
     def subject_list(self) -> SubjectList:
         """All subjects with a cover thumbnail URL."""
-        subjects = [Subject(**s.model_dump(), thumbnail_url=thumbnail_url(s.subject, s.cover or 0))
+        subjects = [Subject(**s.model_dump(), thumbnail_url=thumbnail_url(s.subject, s.cover))
                     for s in self._subjects]
         return SubjectList(count=len(subjects), total_images=sum(s.count for s in subjects), subjects=subjects)
 
@@ -159,12 +160,17 @@ class DatasetService:
         """Data URL of a stored crop."""
         return png_bytes_to_data_url(self.stored_face_png(stored))
 
+    def require_stored(self, subject: str, index: int) -> int:
+        """Stored crop row of a dataset photo; NotFoundError if the photo or its crop is missing."""
+        stored = self._store.stored_index(subject, index)
+        if stored is not None:
+            return stored
+        self.photo_file(subject, index)          # 404 for the photo itself if it does not exist
+        raise NotFoundError(f"No stored face crop for {photo_key(subject, index)}")
+
     def face_png(self, subject: str, index: int) -> bytes:
         """PNG of the stored crop of a dataset photo; NotFoundError if it has none."""
-        stored = self._store.stored_index(subject, index)
-        if stored is None:
-            raise NotFoundError(f"No stored face crop for {subject}/{index}")
-        return self.stored_face_png(stored)
+        return self.stored_face_png(self.require_stored(subject, index))
 
     # ---------------------------------------------------------------- input
     def source_info(self, subject: str, index: int) -> SourceInfo:

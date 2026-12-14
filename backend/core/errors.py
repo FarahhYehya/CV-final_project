@@ -2,13 +2,8 @@
 
 from __future__ import annotations
 
-import logging
-
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-
-logger = logging.getLogger(__name__)
-
 
 class AppError(Exception):
     """Base class: an error with an HTTP status code and a client-facing message."""
@@ -42,10 +37,7 @@ class ServiceUnavailableError(AppError):
 
 async def app_error_handler(_: Request, exc: Exception) -> JSONResponse:
     """Render an AppError as ``{"detail": message}`` with its status code."""
-    status = getattr(exc, "status_code", 500)
-    if status >= 500 and status != 503:
-        logger.error("Unhandled application error: %s", exc)
-    return JSONResponse(status_code=status, content={"detail": str(exc)})
+    return JSONResponse(status_code=getattr(exc, "status_code", 500), content={"detail": str(exc)})
 
 
 def register_error_handlers(app: FastAPI) -> None:

@@ -12,7 +12,7 @@ Interactive, typed API docs (Pydantic response models): http://127.0.0.1:8000/do
 
 ```
 backend/
-  main.py                create_app(): lifespan (load models once), CORS, /static/output, routers, logging
+  main.py                create_app(): lifespan (load models once), CORS, routers, logging
   config.py              Settings: every path, limit and CORS origin; env overrides
   schemas.py             Pydantic response models for every JSON endpoint
   dependencies.py        Depends providers: settings, services, shared image input, recognize options
@@ -26,10 +26,10 @@ backend/
                          'D:\...\Georgia dataset\s01\01.jpg' -> 's01/01'
     params.py            loose form/JSON value coercion (bool, float, int, k lists)
     json_safe.py         NaN / Infinity -> null
-    cache.py             thread-safe memoizing cache
+    cache.py             thread-safe memoizing cache (optionally size-bounded, LRU)
     timing.py            elapsed ms, UTC timestamps
   routers/               thin HTTP layer, one module per area
-    health.py  dataset.py  detection.py (detect + recognize)  model.py  performance.py  figures.py
+    health.py  dataset.py  detection.py (detect + recognize)  model.py  performance.py
   services/              business logic (no FastAPI imports)
     container.py         load_model_services(): loads artifacts once, wires the services
     face_store.py        faces_dataset.npz + split.npz (read-only)
@@ -40,7 +40,6 @@ backend/
     model_service.py     model summary (cached), reconstruction series
     performance_service.py metrics.json report, default EER threshold, start evaluation
     evaluation_job.py    thread-safe background job running run_evaluation.py (subprocess)
-    figures_service.py   list of figure PNGs
   detector.py  pca_recognizer.py  evaluation.py        project modules used by the services
   run_detection.py  run_pca.py  run_evaluation.py  compare_skin.py   scripts that build output/
   Georgia dataset/  templates/  output/                dataset, learned templates, generated artifacts
