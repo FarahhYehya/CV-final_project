@@ -1,4 +1,5 @@
-"""Stored 100x100 face crops (faces_dataset.npz) and the train/test split (split.npz)."""
+"""Stored 100x100 face crops (the aligned crops output/pca/faces_aligned.npz, or
+faces_dataset.npz when the model is unaligned) and the train/test split (split.npz)."""
 
 from __future__ import annotations
 

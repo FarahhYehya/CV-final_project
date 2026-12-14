@@ -35,7 +35,17 @@ from pca_recognizer import EigenfaceRecognizer
 
 ROOT = Dt.PROJECT_DIR
 DEFAULT_RESULTS = os.path.join(ROOT, "output", "pca", "recognition_results.npz")
-DEFAULT_FACES = os.path.join(ROOT, "output", "faces_dataset.npz")
+DETECTOR_FACES = os.path.join(ROOT, "output", "faces_dataset.npz")
+ALIGNED_FACES = os.path.join(ROOT, "output", "pca", "faces_aligned.npz")
+
+
+def default_faces_path():
+    """The crops the eigenface model was trained on: the aligned crops written
+    by run_pca.py, or the plain detector crops after `run_pca.py --no-align`."""
+    return ALIGNED_FACES if os.path.isfile(ALIGNED_FACES) else DETECTOR_FACES
+
+
+DEFAULT_FACES = None   # -> default_faces_path() at call time
 
 MAX_POINTS = 400            # every curve in the JSON is downsampled to <= this
 JSON_DECIMALS = 6           # floats in curves are rounded to keep the JSON small
@@ -338,7 +348,8 @@ def evaluate(results_path=DEFAULT_RESULTS, faces_path=DEFAULT_FACES, ks=DEFAULT_
     """Run every analysis and return the metrics dict (the metrics.json schema).
 
     Args:
-        results_path: run_pca.py output.  faces_path: run_detection.py output.
+        results_path: run_pca.py output.  faces_path: crops the model was trained on
+            (None -> output/pca/faces_aligned.npz if present, else output/faces_dataset.npz).
         ks: numbers of eigenfaces compared.  return_raw: also return the full arrays.
     Returns:
         metrics dict, or (metrics, raw dict) when return_raw.
@@ -346,7 +357,9 @@ def evaluate(results_path=DEFAULT_RESULTS, faces_path=DEFAULT_FACES, ks=DEFAULT_
         FileNotFoundError if an input file is missing.
     """
     _require_file(results_path, "run_pca.py")
-    _require_file(faces_path, "run_detection.py")
+    if faces_path is None:
+        faces_path = default_faces_path()
+    _require_file(faces_path, "run_detection.py / run_pca.py")
     log = print if verbose else (lambda *a, **kw: None)
     with np.load(results_path) as f:
         R = {key: f[key] for key in f.files}

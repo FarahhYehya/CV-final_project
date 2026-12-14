@@ -1,11 +1,17 @@
 """
 run_pca.py  -  Member 2 driver script: PCA / Eigenfaces recognition.
 
-    python run_pca.py
+    python run_pca.py              # ~7 min (alignment is refitted for every split)
+    python run_pca.py --no-align   # ~10 s, plain detector crops (for comparison)
 
 Input : output/faces_dataset.npz        (from run_detection.py, Member 1)
+        Georgia dataset photos          (re-cropped with the aligned boxes)
 Output: output/pca/
           split.npz                     train / test indices into faces_dataset.npz
+          aligner.npz                   FaceAligner template (align.py), from training photos
+          faces_aligned.npz             same rows / keys as faces_dataset.npz, but crops
+                                        cut from the aligned boxes -> used by evaluation
+                                        and the web app
           eigenface_model.npz           the fitted recognizer (EigenfaceRecognizer.load)
           recognition_results.npz       distances + predictions -> input for Member 3
           summary.txt                   numbers for the report
@@ -14,6 +20,9 @@ Output: output/pca/
 
 Protocol
 --------
+* Fine alignment (align.py): the detector boxes are refined so every crop
+  matches a mean-face template; the template is learned from the TRAINING
+  photos of the split only, and test photos are aligned to it (no labels).
 * Exact duplicate photos are removed first (s19/14 = s19/08, s19/15 = s19/11
   in the Georgia Tech set), so a test photo can never have its own copy in training.
 * Split per person, seed 0: 10 photos train, the rest (5; 3 for s19) test.
@@ -25,15 +34,19 @@ Protocol
   computed for the report only.
 * Stability: the whole protocol (choose k on validation splits of the
   training set, then test once) is repeated on 10 random train/test splits;
-  k is re-chosen inside every split, so no split's test photos influence it.
+  k is re-chosen inside every split, so no split's test photos influence it;
+  the aligner is also re-fitted on each split's own training photos.
 """
 
 import os
+import sys
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+import detector as D
+from align import FaceAligner
 from detector import FACE_SIZE as SHAPE
 from pca_recognizer import (EigenfaceRecognizer, train_test_split_per_class,
                             pairwise_euclidean, k_for_variance)
@@ -41,6 +54,8 @@ from pca_recognizer import (EigenfaceRecognizer, train_test_split_per_class,
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "output", "faces_dataset.npz")
 OUT = os.path.join(ROOT, "output", "pca")
+ALIGNED = os.path.join(OUT, "faces_aligned.npz")
+ALIGN = "--no-align" not in sys.argv   # fine-align the detector boxes (align.py)
 FIG = os.path.join(OUT, "figures")
 
 N_TRAIN = 10          # photos per person used for training
@@ -247,13 +262,54 @@ def load_without_duplicates():
     d = np.load(DATA)
     faces, labels = d["faces"], d["labels"]
     names = np.array([short(p) for p in d["paths"]])
+    keys = {k: d[k] for k in d.files}
     dups = find_duplicates(faces)
     keep = np.ones(len(faces), bool)
     for a, b in dups:
         keep[b] = False
         print("duplicate photo removed: %s (= %s)" % (names[b], names[a]))
     return dict(X=faces[keep], y=labels[keep], nm=names[keep],
-                idx_all=np.where(keep)[0], dups=dups, names=names)
+                idx_all=np.where(keep)[0], dups=dups, names=names, npz=keys)
+
+
+# --------------------------------------------------------------- alignment
+def load_grays(paths):
+    """Grayscale photo for every stored dataset path."""
+    return [D.to_gray(D.load_image(D.resolve_dataset_path(p))) for p in paths]
+
+
+def aligned_split(grays, boxes, tr, te):
+    """Fit a FaceAligner on the training photos only, align the test photos
+    to it, and re-crop. grays / boxes are indexed like tr / te.
+
+    Returns:
+        (aligner, Xtr, Xte, train_boxes, test_boxes)
+    """
+    al = FaceAligner().fit([grays[i] for i in tr], boxes[tr])
+    te_boxes = np.array([al.align_box(grays[i], boxes[i]) for i in te]).reshape(-1, 4)
+    Xtr = np.stack([D.crop_face(grays[i], b) for i, b in zip(tr, al.train_boxes_)])
+    Xte = np.stack([D.crop_face(grays[i], b) for i, b in zip(te, te_boxes)])
+    return al, Xtr, Xte, al.train_boxes_, te_boxes
+
+
+def save_aligned_dataset(data, al, grays, tr, te, tr_boxes, te_boxes, Xtr, Xte):
+    """faces_aligned.npz: every row of faces_dataset.npz, re-cropped from its
+    aligned box (training rows: boxes from fit; test and removed-duplicate
+    rows: aligned to the final template). Keys as in faces_dataset.npz, plus
+    detector_boxes (the original boxes)."""
+    npz, idx_all = data["npz"], data["idx_all"]
+    faces = npz["faces"].copy()
+    boxes = npz["boxes"].astype(np.float64).copy()
+    faces[idx_all[tr]], boxes[idx_all[tr]] = Xtr, tr_boxes
+    faces[idx_all[te]], boxes[idx_all[te]] = Xte, te_boxes
+    for _, b in data["dups"]:                      # removed copies: align too, for display
+        g = D.to_gray(D.load_image(D.resolve_dataset_path(npz["paths"][b])))
+        boxes[b] = al.align_box(g, npz["boxes"][b])
+        faces[b] = D.crop_face(g, boxes[b])
+    out = dict(npz)
+    out.update(faces=faces.astype(np.float32), boxes=np.round(boxes).astype(np.int64),
+               detector_boxes=npz["boxes"])
+    np.savez_compressed(ALIGNED, **out)
 
 
 def evaluate_test(rec, Xte, yte):
@@ -266,7 +322,7 @@ def evaluate_test(rec, Xte, yte):
                 ks_all=ks_all, test_acc_all=accuracy_vs_k(rec, Xte, yte, ks_all))
 
 
-def random_split_stability(X, y, main_acc, main_k):
+def random_split_stability(X, y, main_acc, main_k, grays=None, boxes=None):
     """Repeat the full protocol (choose k on validation splits of the training
     set, fit, test once) for seeds SEED..SEED+N_RANDOM_SPLITS-1. The main
     split (seed SEED) was already run, so its accuracy and k are passed in.
@@ -277,9 +333,14 @@ def random_split_stability(X, y, main_acc, main_k):
     accs, ks = [main_acc], [main_k]
     for s in range(SEED + 1, SEED + N_RANDOM_SPLITS):
         tr, te = train_test_split_per_class(y, n_train=N_TRAIN, seed=s)
-        k = select_k(X[tr], y[tr])[0]
-        accs.append(EigenfaceRecognizer(n_components=k).fit(X[tr], y[tr]).score(X[te], y[te]))
+        if grays is not None:                      # re-fit the aligner on this split's training photos
+            _, Xtr, Xte, _, _ = aligned_split(grays, boxes, tr, te)
+        else:
+            Xtr, Xte = X[tr], X[te]
+        k = select_k(Xtr, y[tr])[0]
+        accs.append(EigenfaceRecognizer(n_components=k).fit(Xtr, y[tr]).score(Xte, y[te]))
         ks.append(k)
+        print("  stability split %d: %.1f%% (k=%d)" % (s, 100 * accs[-1], k), flush=True)
     return np.array(accs), np.array(ks)
 
 
@@ -323,7 +384,8 @@ def _mean_or_nan(a):
     return float(a.mean()) if a.size else float("nan")
 
 
-def summary_lines(data, tr, te, rec, ev, k_sel, val_mean, seed_acc, seed_k, skip_acc):
+def summary_lines(data, tr, te, rec, ev, k_sel, val_mean, seed_acc, seed_k, skip_acc,
+                  det_ref=None):
     """Lines of summary.txt."""
     names, dups, y = data["names"], data["dups"], data["y"]
     cum = np.cumsum(rec.explained_variance_ratio_)
@@ -336,6 +398,9 @@ def summary_lines(data, tr, te, rec, ev, k_sel, val_mean, seed_acc, seed_k, skip
         "======================================",
         "duplicates removed      : %s" % ", ".join("%s (= %s)" % (names[b], names[a]) for a, b in dups),
         "faces used              : %d (%d people)" % (len(y), len(np.unique(y))),
+        "crops                   : %s" % ("detector boxes fine-aligned to a mean-face template "
+                                          "(align.py, template from training photos)"
+                                          if ALIGN else "detector boxes (no alignment)"),
         "train / test            : %d / %d  (%d per person train, seed %d)"
         % (len(tr), len(te), N_TRAIN, SEED),
         "L = A A^T               : %d x %d  ->  %d non-zero eigenvalues"
@@ -354,7 +419,8 @@ def summary_lines(data, tr, te, rec, ev, k_sel, val_mean, seed_acc, seed_k, skip
         "drop first s eigenfaces : " + ", ".join("s=%d: %.1f%%" % (s, 100 * a) for s, a in skip_acc.items()),
         "nn distance, correct    : mean %.1f" % _mean_or_nan(nn_dist[ok]),
         "nn distance, wrong      : mean %.1f" % _mean_or_nan(nn_dist[~ok]),
-    ]
+    ] + ([] if det_ref is None else [
+        "without alignment       : %.1f%%  (k = %d, same split, plain detector crops)" % det_ref])
 
 
 def main():
@@ -367,8 +433,29 @@ def main():
 
     # 2. split 10 / rest per person
     tr, te = train_test_split_per_class(y, n_train=N_TRAIN, seed=SEED)
-    Xtr, ytr, Xte, yte = X[tr], y[tr], X[te], y[te]
+    ytr, yte = y[tr], y[te]
     print("train: %d faces, test: %d faces, %d people" % (len(tr), len(te), len(np.unique(y))))
+
+    # 2b. fine alignment: template from the training photos only
+    grays = boxes = det_ref = None
+    if not ALIGN:                                  # stale aligned files would not match this model
+        for f in (ALIGNED, os.path.join(OUT, "aligner.npz")):
+            if os.path.exists(f):
+                os.remove(f)
+    if ALIGN:
+        print("aligning faces (template from training photos) ...", flush=True)
+        boxes = data["npz"]["boxes"][data["idx_all"]].astype(np.float64)
+        grays = load_grays(data["npz"]["paths"][data["idx_all"]])
+        al, Xtr_a, Xte_a, tr_boxes, te_boxes = aligned_split(grays, boxes, tr, te)
+        k_det = select_k(X[tr], ytr)[0]
+        det_ref = (100 * EigenfaceRecognizer(n_components=k_det).fit(X[tr], ytr).score(X[te], yte), k_det)
+        X = X.copy()
+        X[tr], X[te] = Xtr_a, Xte_a
+        data["X"] = X
+        al.save(os.path.join(OUT, "aligner.npz"))
+        save_aligned_dataset(data, al, grays, tr, te, tr_boxes, te_boxes, Xtr_a, Xte_a)
+        print("saved", ALIGNED)
+    Xtr, Xte = X[tr], X[te]
 
     # 3. choose k on validation splits of the training set
     k_sel, ks, val_mean, val_std = select_k(Xtr, ytr)
@@ -383,7 +470,7 @@ def main():
           % (k_sel, 100 * ev["acc"], (ev["pred"] == yte).sum(), len(yte)))
 
     # 5. report-only extras: stability over random splits, skipping eigenfaces
-    seed_acc, seed_k = random_split_stability(X, y, ev["acc"], k_sel)
+    seed_acc, seed_k = random_split_stability(X, y, ev["acc"], k_sel, grays, boxes)
     skip_acc = {s: EigenfaceRecognizer(n_components=k_sel, skip=s).fit(Xtr, ytr).score(Xte, yte)
                 for s in SKIPS}
 
@@ -391,7 +478,7 @@ def main():
     save_arrays(data, tr, te, rec, ev, k_sel, ks, val_mean, val_std)
     save_figures(data, tr, te, rec, ev, k_sel, ks, val_mean, val_std)
     txt = "\n".join(summary_lines(data, tr, te, rec, ev, k_sel, val_mean,
-                                  seed_acc, seed_k, skip_acc))
+                                  seed_acc, seed_k, skip_acc, det_ref))
     print(txt)
     with open(os.path.join(OUT, "summary.txt"), "w") as f:
         f.write(txt + "\n")

@@ -29,7 +29,9 @@ class Settings:
 
     project_root: Path = PROJECT_ROOT
     dataset_dir: Path = PROJECT_ROOT / "Georgia dataset"
-    faces_npz: Path = OUTPUT_DIR / "faces_dataset.npz"
+    faces_npz: Path = OUTPUT_DIR / "faces_dataset.npz"                  # detector crops (Member 1)
+    aligned_faces_npz: Path = OUTPUT_DIR / "pca" / "faces_aligned.npz"  # aligned crops (run_pca.py)
+    aligner_npz: Path = OUTPUT_DIR / "pca" / "aligner.npz"              # align.FaceAligner template
     model_npz: Path = OUTPUT_DIR / "pca" / "eigenface_model.npz"
     split_npz: Path = OUTPUT_DIR / "pca" / "split.npz"
     metrics_path: Path = OUTPUT_DIR / "eval" / "metrics.json"
@@ -37,6 +39,15 @@ class Settings:
     eval_timeout_s: int = EVALUATION_TIMEOUT_S
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_MB * MEGABYTE
     cors_origins: list[str] = field(default_factory=list)
+
+    def model_faces_npz(self) -> Path:
+        """Crops the eigenface model was trained on: the aligned crops when
+        run_pca.py aligned them, else the plain detector crops (--no-align)."""
+        return self.aligned_faces_npz if self.aligned_faces_npz.is_file() else self.faces_npz
+
+    def aligner_path(self) -> Path | None:
+        """The aligner template, or None when the model uses unaligned crops."""
+        return self.aligner_npz if self.aligner_npz.is_file() else None
 
 
 def _split_origins(text: str) -> list[str]:

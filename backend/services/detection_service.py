@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 import detector as face_detector
+from align import FaceAligner
 from core.images import (
     ensure_rgb,
     png_data_url,
@@ -23,7 +24,8 @@ from services.dataset_service import InputImage
 
 @dataclass(frozen=True)
 class Detection:
-    """Detection response fields plus the normalized face vector (None if no face)."""
+    """Detection response fields plus the normalized face vector (None if no face).
+    `face` is the crop the recognizer expects: aligned when an aligner is loaded."""
 
     fields: DetectionFields
     face: np.ndarray | None
@@ -40,9 +42,10 @@ def _box(raw: dict[str, Any]) -> Box | None:
 class DetectionService:
     """Runs the shared FaceDetector; stateless apart from the read-only detector."""
 
-    def __init__(self, detector: face_detector.FaceDetector) -> None:
-        """Keep the loaded detector."""
+    def __init__(self, detector: face_detector.FaceDetector, aligner: FaceAligner | None = None) -> None:
+        """Keep the loaded detector and the optional aligner (align.py)."""
         self._detector = detector
+        self._aligner = aligner
 
     def detect(self, img: np.ndarray, grayscale: bool) -> Detection:
         """Detect the face, optionally after converting the image to grayscale."""
@@ -52,7 +55,18 @@ class DetectionService:
         started = time.perf_counter()
         raw = face_detector.process_image(img, detector=self._detector)
         fields = self._fields(img, raw, grayscale, color_input, elapsed_ms(started))
-        return Detection(fields=fields, face=raw["face"] if raw["found"] else None)
+        return Detection(fields=fields, face=self._recognition_face(img, raw))
+
+    def _recognition_face(self, img: np.ndarray, raw: dict[str, Any]) -> np.ndarray | None:
+        """The crop for recognition: the detector's crop, re-cut from the
+        aligned box when an aligner is loaded (the model was trained on aligned crops).
+        The detection fields (box, annotated image, face thumbnail) stay the detector's own."""
+        if not raw["found"]:
+            return None
+        if self._aligner is None:
+            return raw["face"]
+        gray = face_detector.to_gray(img)
+        return face_detector.crop_face(gray, self._aligner.align_box(gray, raw["box"]))
 
     def detect_input(self, image: InputImage, grayscale: bool) -> DetectResult:
         """Full /api/detect response for a resolved input image."""

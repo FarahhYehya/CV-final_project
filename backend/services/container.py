@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import detector as face_detector
+from align import FaceAligner
 from config import Settings
 from services.dataset_service import DatasetService
 from services.detection_service import DetectionService
@@ -47,11 +48,13 @@ def load_model_services(settings: Settings) -> ModelServices:
     """Load detector, eigenface model, stored faces and split; build the services."""
     started = time.perf_counter()
     recognizer = EigenfaceRecognizer.load(str(settings.model_npz))
-    store = load_face_store(settings.faces_npz, settings.split_npz)
+    store = load_face_store(settings.model_faces_npz(), settings.split_npz)
     ensure_split_matches(store, recognizer.train_labels_)
     eigen = Eigenspace(recognizer)
     dataset = DatasetService(settings.dataset_dir, store)
-    detection = DetectionService(face_detector.FaceDetector())
+    aligner_path = settings.aligner_path()
+    aligner = FaceAligner.load(aligner_path) if aligner_path is not None else None
+    detection = DetectionService(face_detector.FaceDetector(), aligner)
     return ModelServices(
         store=store, eigen=eigen, dataset=dataset, detection=detection,
         recognition=RecognitionService(detection, eigen, store, dataset),

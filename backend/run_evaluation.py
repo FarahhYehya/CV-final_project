@@ -4,7 +4,8 @@ run_evaluation.py  -  Member 3 driver: performance report + ROC curves.
     python run_evaluation.py                   # (~10 s)
 
 Input : output/pca/recognition_results.npz   (run_pca.py, Member 2)
-        output/faces_dataset.npz              (run_detection.py, Member 1)
+        output/pca/faces_aligned.npz          (run_pca.py: the aligned crops the model uses;
+                                              output/faces_dataset.npz after --no-align)
 Output: output/eval/
           metrics.json            all numbers + downsampled curves (for the web app;
                                   $CV_METRICS_PATH overrides where it is written)
